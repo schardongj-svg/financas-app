@@ -39,7 +39,7 @@ const sats = n => n.toLocaleString('pt-BR');
 const btc = n => (n / 1e8).toLocaleString('pt-BR', { minimumFractionDigits: 8, maximumFractionDigits: 8 });
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const parseBRL = Calc.parseBRL;
-const today = new Date().toISOString().slice(0, 10);
+const today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10); // data local (toISOString dá amanhã à noite no Brasil)
 let tab = 'home', mon = today.slice(0, 7), openP = null;
 const MES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const monLabel = m => `${MES[+m.slice(5) - 1]}/${m.slice(0, 4)}`;
@@ -79,6 +79,9 @@ function txForm(t) {
       if (nw) S.tx.push(t); save(); },
     nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { if (confirm('Excluir este lançamento?')) { S.tx = S.tx.filter(x => x.id !== t.id); Inbox.forget(S, t); save(); } } }]);
 }
+const weekCard = () => { const w = Calc.week(S.tx, today), max = Math.max(...w.days, 1), d = w.prev ? Math.round((w.total - w.prev) / w.prev * 100) : null;
+  return `<div class="card"><div class="mut">Gastos essa semana</div><div class="row"><div class="big">${fmt(w.total)}</div>${d === null ? '' : `<div class="delta ${d > 0 ? 'bad' : ''}">${d > 0 ? '↑' : '↓'} ${Math.abs(d)}% vs. semana passada</div>`}</div>
+  <div class="wk" role="img" aria-label="Gastos por dia: ${w.days.map((c, i) => ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'][i] + ' ' + fmt(c)).join(', ')}">${w.days.map((c, i) => `<div class="${i === w.todayIdx ? 'hoje' : ''}"><i style="height:${c ? Math.max(6, Math.round(c / max * 100)) : 0}%"${c ? '' : ' class="zero"'}></i><span>${['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][i]}</span></div>`).join('')}</div></div>`; };
 const catCls = c => 'c' + (1 + [...(c || '?')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 5);
 const txRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="ico ${catCls(t.cat)}" aria-hidden="true">${esc((t.cat || t.desc || '?').trim().charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(t.desc)}</div><div class="mut">${t.date.slice(8)}/${t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}</div></div>
   <div style="text-align:right"><div class="${t.type === 'in' ? 'ok' : ''}">${t.type === 'in' ? '+' : '−'}${fmt(t.cents)}</div><span class="chip ${t.status}" data-act="tog" data-id="${t.id}">${t.status === 'pago' ? 'pago' : 'em aberto'}</span></div></div>`;
@@ -200,6 +203,7 @@ const V = {
       <div class="mut">Sobra do mês</div><div class="hero ${sobra < 0 ? 'bad' : ''}">${fmt(sobra)}</div>
       <div class="delta ${sobra < 0 ? 'bad' : ''}">${rec ? pct + '% das receitas já gasto' : 'sem receitas neste mês'}</div>
       <div class="bar" role="img" aria-label="${pct}% das receitas gasto"><i class="${des > rec ? 'over' : ''}" style="width:${pct}%"></i></div>
+      ${weekCard()}
       <div class="grid" style="margin-top:16px"><div class="card"><div class="mut">Receitas</div><div class="big ok">${fmt(rec)}</div></div><div class="card"><div class="mut">Despesas</div><div class="big">${fmt(des)}</div></div></div>
       <div class="card"><div class="row"><div class="mut">Em aberto</div><div class="big warn">${fmt(ab)}</div></div></div>
       <h2>A pagar</h2><div class="card">${abertos.map(txRow).join('') || '<span class="mut">Nada em aberto 🎉</span>'}</div>`;

@@ -39,5 +39,12 @@ const Calc = {
     s = s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : (/\.\d{3}(\.|$)/.test(s) ? s.replace(/\./g, '') : s);
     return Math.round(parseFloat(s) * 100);
   },
+  // Gastos (type 'out') por dia da semana (seg a dom) da semana de `today` e total da semana anterior. Datas ISO, sem fuso.
+  week(tx, today) {
+    const d = new Date(today + 'T00:00:00Z'), mon = new Date(d - ((d.getUTCDay() + 6) % 7) * 864e5), iso = n => new Date(mon.getTime() + n * 864e5).toISOString().slice(0, 10);
+    const days = Array.from({ length: 7 }, (_, i) => tx.filter(t => t.type === 'out' && t.date === iso(i)).reduce((s, t) => s + t.cents, 0));
+    const prev = tx.filter(t => t.type === 'out' && t.date >= iso(-7) && t.date < iso(0)).reduce((s, t) => s + t.cents, 0);
+    return { days, total: days.reduce((a, b) => a + b, 0), prev, todayIdx: (d.getUTCDay() + 6) % 7 };
+  },
 };
 if (typeof module !== 'undefined') module.exports = Calc;

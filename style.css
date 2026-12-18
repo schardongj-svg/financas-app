@@ -48,3 +48,9 @@ select.mon{width:auto;display:inline-block;border-radius:var(--r-pill);border-co
 .inbox .acts button{flex:1}.inbox .acts button:first-child{flex-basis:100%}
 .empty{text-align:center;color:var(--c-text-muted)}.empty button{margin-top:var(--s-3)}
 .toast{position:fixed;left:var(--s-4);right:var(--s-4);bottom:calc(96px + env(safe-area-inset-bottom));max-width:528px;margin:auto;z-index:8;background:var(--c-surface-2);border:1px solid var(--c-border-input);border-radius:var(--r-lg);padding:var(--s-2) var(--s-4);box-shadow:var(--shadow-pop);display:flex;justify-content:space-between;align-items:center;gap:var(--s-3)}
+/* gráfico semanal: uma coluna por dia, dia sem gasto = círculo tracejado */
+.wk{display:flex;gap:var(--s-2);align-items:flex-end;height:120px;margin-top:var(--s-4)}
+.wk>div{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:var(--s-1)}
+.wk i{display:block;width:60%;max-width:28px;border-radius:var(--r-pill);background:var(--c-accent);min-height:0}
+.wk i.zero{width:14px;height:14px;border:1.5px dashed var(--c-border-input);background:none}
+.wk span{font:var(--t-xs);color:var(--c-text-muted)}.wk .hoje span{color:var(--c-text);font-weight:700}
