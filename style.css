@@ -82,3 +82,10 @@ option{background:var(--c-solid);color:var(--c-text)}
 #lock{position:fixed;inset:0;z-index:20;background:var(--bg-orbs) fixed,var(--c-bg);display:grid;place-content:center;gap:var(--s-4);text-align:center;padding:var(--s-5)}#lock[hidden]{display:none}
 #lock .fp{width:96px;height:96px;margin:auto;border-radius:50%;padding:0;display:grid;place-items:center;box-shadow:var(--glow)}#lock .fp svg{width:48px;height:48px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 @supports not (backdrop-filter:blur(1px)){.card,nav,#modal form,.toast{background:var(--c-solid)}}
+/* formulário de lançamento para o celular */
+.seg,.chips{display:flex;flex-wrap:wrap;gap:var(--s-2)}.chips{max-height:132px;overflow:auto;margin-top:var(--s-2)}
+.seg button,.chips button{min-height:40px;padding:0 var(--s-4)}.chips button{min-height:34px;padding:0 var(--s-3);font-size:13px}
+.seg button.on,.chips button.on{background:var(--g-accent);color:var(--c-on-accent);border-color:transparent;box-shadow:var(--glow)}
+input.bigin{font:var(--t-hero);min-height:64px;letter-spacing:-.02em}
+.tg{display:flex;align-items:center;gap:var(--s-3);margin-top:var(--s-4);padding:var(--s-3);border:1px solid var(--c-border);border-radius:var(--r-md);background:var(--c-surface);color:var(--c-text);cursor:pointer}.tg input{width:22px;height:22px;accent-color:var(--c-accent);flex:none}
+details.more{margin-top:var(--s-4);border-top:1px solid var(--c-border);padding-top:var(--s-3)}details.more summary{cursor:pointer;color:var(--c-text-muted);font:var(--t-sm);min-height:32px}

@@ -61,19 +61,32 @@ const inMon = m => S.tx.filter(t => t.date.startsWith(m));
 const sum = (a, f) => a.reduce((s, t) => s + (f(t) ? t.cents : 0), 0);
 
 // ---------- formulário genérico (modal) ----------
+function fieldHtml(f) {
+  if (f.p) return `<p class="mut">${f.p}</p>`;
+  if (f.det) return `<details class="more"><summary>${f.det}</summary>`;
+  if (f.k && f.tg) return `<label class="tg"><input type="checkbox" name="${f.k}" ${f.value ? 'checked' : ''}><span>${f.label}</span></label>`;
+  const lab = `<label>${f.label}</label>`;
+  if (f.options && f.seg) return `${lab}<input type="hidden" name="${f.k}" value="${esc(f.value ?? '')}"><div class="seg" data-for="${f.k}">${f.options.map(o => `<button type="button" data-seg="${esc(o[0])}" class="sec ${o[0] == f.value ? 'on' : ''}">${o[1]}</button>`).join('')}</div>`;
+  if (f.options) return `${lab}<select name="${f.k}">${f.options.map(o => `<option value="${o[0]}" ${o[0] == f.value ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>`;
+  if (f.type === 'checkbox') return `${lab}<input type="checkbox" name="${f.k}" ${f.value ? 'checked' : ''}>`;
+  return `${lab}<input name="${f.k}" class="${f.big ? 'bigin' : ''}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.ph ? `placeholder="${f.ph}"` : ''} ${f.max ? `maxlength="${f.max}"` : ''} ${f.list ? `list="dl-${f.k}"` : ''} ${f.focus ? 'autofocus' : ''} ${f.type === 'date' || f.type === 'number' ? '' : 'inputmode="' + (f.mode || 'text') + '"'}>`
+    + (f.list ? `<datalist id="dl-${f.k}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : '')
+    + (f.chips ? `<div class="chips" data-for="${f.k}">${f.chips.map(c => `<button type="button" data-chip="${esc(c)}" class="sec ${c === f.value ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>` : '');
+}
 function form(title, fields, onSave, extra = [], ok = 'Salvar') {
   const m = $('#modal');
-  m.innerHTML = `<form><h1>${title}</h1>${fields.map(f => f.p ? `<p class="mut">${f.p}</p>` : `<label>${f.label}</label>` + (f.options
-    ? `<select name="${f.k}">${f.options.map(o => `<option value="${o[0]}" ${o[0] == f.value ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>`
-    : f.type === 'checkbox' ? `<input type="checkbox" name="${f.k}" ${f.value ? 'checked' : ''}>`
-    : `<input name="${f.k}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.ph ? `placeholder="${f.ph}"` : ''} ${f.max ? `maxlength="${f.max}"` : ''} ${f.list ? `list="dl-${f.k}"` : ''} ${f.type === 'date' || f.type === 'number' ? '' : 'inputmode="' + (f.mode || 'text') + '"'}>${f.list ? `<datalist id="dl-${f.k}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`)).join('')}
+  m.innerHTML = `<form><h1>${title}</h1>${fields.map(fieldHtml).join('')}${fields.some(f => f.det) ? '</details>' : ''}
     <div class="btns">${extra.map((e, i) => `<button type="button" class="${e.cls || 'sec'}" data-x="${i}">${e.label}</button>`).join('')}
     <button type="button" class="sec" data-x="c">Cancelar</button><button>${ok}</button></div></form>`;
   m.hidden = false;
   const fm = m.querySelector('form');
-  const vals = () => Object.fromEntries(fields.filter(f => f.k).map(f => [f.k, f.type === 'checkbox' ? fm[f.k].checked : fm[f.k].value]));
+  const vals = () => Object.fromEntries(fields.filter(f => f.k).map(f => [f.k, f.type === 'checkbox' || f.tg ? fm[f.k].checked : fm[f.k].value]));
   fm.onsubmit = e => { e.preventDefault(); if (onSave(vals()) !== false) close(); };
-  fm.onclick = e => { const x = e.target.dataset?.x; if (x === 'c') close(); else if (x != null) { extra[x].fn(vals()); close(); } };
+  fm.onclick = e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    if (d.seg != null) { const g = b.parentElement; fm[g.dataset.for].value = d.seg; g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }
+    else if (d.chip != null) { const g = b.parentElement, i = fm[g.dataset.for]; i.value = i.value === d.chip ? '' : d.chip; g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.chip === i.value)); }
+    else if (d.x === 'c') close(); else if (d.x != null) { extra[d.x].fn(vals()); close(); } };
+  m.querySelector('[autofocus]')?.focus();
 }
 const close = () => { $('#modal').hidden = true; render(); };
 
@@ -84,36 +97,45 @@ const atraso = t => t.status === 'aberto' && t.due && t.due < today;
 const payTxt = t => (t.pay ? (t.pay === 'cartao' && t.card ? `cartão ${t.card}` : PAYL[t.pay].toLowerCase()) : '');
 const catList = () => [...new Set([...(S.cats || []), ...S.tx.map(t => t.cat), ...S.fixed.map(f => f.cat)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
 const cardList = () => [...new Set(S.tx.map(t => t.card).filter(Boolean))].sort();
+const topCats = () => { const n = {}; S.tx.forEach(x => x.cat && (n[x.cat] = (n[x.cat] || 0) + 1)); return catList().sort((a, b) => (n[b] || 0) - (n[a] || 0)).slice(0, 14); };
+function makeFixed(t) {                                        // "repetir todo mês": cria o modelo e já põe nos meses seguintes que estiverem abertos
+  const f = { id: uid(), desc: t.desc, cents: t.cents || null, day: Math.min(28, +t.date.slice(8) || 1), cat: t.cat || '' };
+  S.fixed.push(f); t.fixedId = f.id; t.src = 'fixo';
+  new Set(S.tx.filter(x => x.src === 'fixo' && x.date.slice(0, 7) > t.date.slice(0, 7)).map(x => x.date.slice(0, 7))).forEach(m => addFixed(m, f));
+}
 function txForm(t, preset) {
   const nw = !t;
   t = t || { id: uid(), date: today, type: 'out', desc: '', cents: 0, status: 'pago', cat: '', src: 'manual', ...preset };
   form(nw ? 'Novo lançamento' : 'Editar', [
-    { k: 'type', label: 'Tipo', options: [['out', 'Despesa'], ['in', 'Receita']], value: t.type },
-    { k: 'desc', label: 'Descrição', value: t.desc },
-    { k: 'val', label: nw ? 'Valor (R$) — o total, se for parcelado' : 'Valor (R$)', value: t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00' },
-    ...(nw ? [{ k: 'part', label: 'Já recebido / pago (R$) — só se foi uma parte', value: '', mode: 'decimal', ph: '0,00' }] : []),
-    { k: 'date', label: 'Data do lançamento', type: 'date', value: t.date },
-    { k: 'due', label: 'Vence em (opcional; da 1ª parcela, se parcelado)', type: 'date', value: t.due || '' },
-    { k: 'cat', label: 'Categoria', value: t.cat, list: catList() },
-    { k: 'pay', label: 'Forma de pagamento', options: PAY, value: t.pay || '' },
-    { k: 'card', label: 'Final do cartão (4 números, só se for cartão)', value: t.card || '', mode: 'numeric', max: 4, ph: '1234', list: cardList() },
-    ...(nw ? [{ k: 'n', label: 'Parcelas (1 = à vista)', type: 'number', value: 1 }] : []),
-    { k: 'status', label: 'Status', options: [['pago', 'Pago / recebido'], ['aberto', 'Em aberto / a receber']], value: t.status }],
+    { k: 'type', label: 'Tipo', options: [['out', 'Despesa'], ['in', 'Receita']], value: t.type, seg: true },
+    { k: 'val', label: 'Valor (R$)', value: t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00', big: true, focus: nw },
+    { k: 'desc', label: 'Descrição', value: t.desc, ph: 'ex.: mercado, aluguel' },
+    { k: 'cat', label: 'Categoria', value: t.cat, list: catList(), chips: topCats(), ph: 'toque acima ou digite' },
+    { k: 'status', label: 'Situação', options: [['pago', 'Pago / recebido'], ['aberto', 'Em aberto']], value: t.status, seg: true },
+    { k: 'pay', label: 'Como pagou', options: [['', 'Nenhuma'], ...PAY.slice(1)], value: t.pay || '', seg: true },
+    ...(t.fixedId ? [] : [{ k: 'fixo', label: 'Repetir todo mês (gasto fixo)', value: false, tg: true }]),
+    { k: 'date', label: 'Data', type: 'date', value: t.date },
+    { det: 'Mais detalhes (parcelas, cartão, vencimento)' },
+    { k: 'card', label: 'Final do cartão (4 números)', value: t.card || '', mode: 'numeric', max: 4, ph: '1234', list: cardList() },
+    ...(nw ? [{ k: 'n', label: 'Parcelas (1 = à vista) — o valor acima é o total', type: 'number', value: 1 }] : []),
+    { k: 'due', label: 'Vence em', type: 'date', value: t.due || '' },
+    ...(nw ? [{ k: 'part', label: 'Já recebido / pago (R$) — só se foi uma parte', value: '', mode: 'decimal', ph: '0,00' }] : [])],
     v => { const c = parseBRL(v.val), part = v.part ? parseBRL(v.part) : 0, n = nw ? Math.round(+v.n || 1) : 1, card = v.pay === 'cartao' ? v.card.trim() : '', desc = v.desc.trim();
       if (!desc || isNaN(c)) { alert('Informe descrição e valor.'); return false; }
       if (card && !/^\d{4}$/.test(card)) { alert('O final do cartão tem 4 números (ex.: 1234).'); return false; }
       if (n < 1 || n > 120 || (n > 1 && v.type === 'in')) { alert('Parcelas: de 1 a 120, e só para despesas.'); return false; }
+      if (v.fixo && (v.type === 'in' || n > 1)) { alert('Gasto fixo é só para despesas à vista.'); return false; }
       if (nw && v.part && (isNaN(part) || part < 0 || part > c)) { alert('O já recebido/pago não pode passar do valor total.'); return false; }
-      if (n > 1 && part) { alert('Parcelado: deixe o “já recebido/pago” vazio e marque o status.'); return false; }
+      if (n > 1 && part) { alert('Parcelado: deixe o “já recebido/pago” vazio e marque a situação.'); return false; }
       const base = { type: v.type, cat: v.cat.trim(), ...(v.pay && { pay: v.pay }), ...(card && { card }), ...(v.due && { due: v.due }) };
-      if (n > 1) { const g = uid(); S.installments.push({ id: g, desc, total: c, n });          // a 1ª parcela segue o status escolhido; as demais ficam em aberto
+      if (n > 1) { const g = uid(); S.installments.push({ id: g, desc, total: c, n });          // a 1ª parcela segue a situação escolhida; as demais ficam em aberto
         const dues = v.due ? Calc.installments(c, n, v.due) : null;
         for (const p of Calc.installments(c, n, v.date)) S.tx.push({ id: uid(), group: g, date: p.date, desc: `${desc} (${p.k}/${n})`, cents: p.cents, status: p.k === 1 ? v.status : 'aberto', src: 'parcela', ...base, ...(dues && { due: dues[p.k - 1].date }) });
         save(); return; }
       delete t.pay; delete t.card; delete t.due; if (t.cents !== c || v.status !== t.status) delete t.got; Object.assign(t, base, { desc, cents: c, date: v.date, status: v.status });
       if (nw && part > 0 && part < c) { t.got = part; t.status = 'aberto'; } else if (nw && part >= c && c > 0) t.status = 'pago';   // só uma parte: a linha fica cheia, com o que já entrou
       else if (t.status === 'pago') delete t.got;
-      if (nw) S.tx.push(t); save(); },
+      if (nw) S.tx.push(t); if (v.fixo && !t.fixedId) makeFixed(t); save(); },
     nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { if (confirm('Excluir este lançamento?')) { S.tx = S.tx.filter(x => x.id !== t.id); Inbox.forget(S, t); save(); } } }]);
 }
 // ---------- assistente: frase ou voz -> lançamentos (sempre confirma antes de gravar) ----------
@@ -176,9 +198,9 @@ const monSel = () => { const ms = [...new Set([...S.tx.map(t => t.date.slice(0, 
 
 // ---------- fixos e parcelados ----------
 // Fixo do mês: o valor vem do padrão; se o fixo é variável, usa o último valor conhecido como estimativa (você ajusta só naquele mês).
-function addFixed(m) {
+function addFixed(m, only) {
   let n = 0;
-  for (const f of S.fixed) if (!S.tx.some(t => t.fixedId === f.id && t.date.startsWith(m))) {
+  for (const f of only ? [only] : S.fixed) if (!S.tx.some(t => t.fixedId === f.id && t.date.startsWith(m))) {
     const last = [...S.tx].filter(t => t.fixedId === f.id && t.cents).sort((x, y) => y.date.localeCompare(x.date))[0]?.cents, d = `${m}-${String(f.day || 1).padStart(2, '0')}`;
     S.tx.push({ id: uid(), fixedId: f.id, date: d, due: d, type: 'out', desc: f.desc, cents: f.cents ?? last ?? 0, status: 'aberto', cat: f.cat || '', src: 'fixo' }); n++;
   }
