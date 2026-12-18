@@ -119,9 +119,9 @@ function txForm(t, preset) {
     ...(cardNames().length ? [{ k: 'card', label: 'Cartão (o vencimento sai da fatura)', options: [['', 'Nenhum'], ...cardNames().map(n => [n, esc(n)])], value: t.card || '', seg: true }] : [{ p: 'Para escolher o cartão, cadastre em Mais → Cartões.' }]),
     ...(t.fixedId ? [] : [{ k: 'fixo', label: 'Repetir todo mês (gasto fixo)', value: false, tg: true }]),
     { k: 'date', label: 'Data', type: 'date', value: t.date },
-    { det: 'Mais detalhes (parcelas, cartão, vencimento)' },
+    { k: 'due', label: 'Vencimento (opcional)', type: 'date', value: t.due || '' },
+    { det: 'Mais detalhes (parcelas, pagamento parcial)' },
     ...(nw ? [{ k: 'n', label: 'Parcelas (1 = à vista) — o valor acima é o total', type: 'number', value: 1 }] : []),
-    { k: 'due', label: 'Vence em', type: 'date', value: t.due || '' },
     ...(nw ? [{ k: 'part', label: 'Já recebido / pago (R$) — só se foi uma parte', value: '', mode: 'decimal', ph: '0,00' }] : [])],
     v => { const c = parseBRL(v.val), part = v.part ? parseBRL(v.part) : 0, n = nw ? Math.round(+v.n || 1) : 1, card = v.card || '', pay = card ? 'cartao' : v.pay, cd = cardOf(card), desc = v.desc.trim();
       if (!desc || isNaN(c)) { alert('Informe descrição e valor.'); return false; }
@@ -226,10 +226,13 @@ function genFixed() {
 function fixoForm(t) {                                         // toque num fixo: valor só deste mês (e, se quiser, dos próximos)
   const f = S.fixed.find(x => x.id === t.fixedId), padrao = f ? (f.cents ? fmt(f.cents) : 'variável') : '—';
   const apply = v => { const c = v.val.trim() ? parseBRL(v.val) : t.cents; if (isNaN(c) || c < 0) return false; t.cents = c; delete t.got;
-    if (v.rem && f) { f.cents = c; S.tx.forEach(x => { if (x.fixedId === f.id && x.date > t.date && x.status === 'aberto') x.cents = c; }); } return true; };
+    const after = t.date; if (v.due) t.due = v.due;
+    if (v.rem && f) { const day = Math.min(28, +(v.due || t.date).slice(8)), dd = String(day).padStart(2, '0'); f.day = day; if (c) f.cents = c;
+      S.tx.forEach(x => { if (x.fixedId === f.id && x.date > after && x.status === 'aberto') { if (c) x.cents = c; x.date = x.due = `${x.date.slice(0, 8)}${dd}`; } }); } return true; };
   form(esc(t.desc), [{ p: `${monLabel(t.date.slice(0, 7))} · valor padrão: ${padrao}${t.cents ? '' : '<br><b>Informe o valor deste mês.</b>'}` },
     { k: 'val', label: 'Valor deste mês (R$)', value: t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00' },
-    { k: 'rem', label: 'Usar este valor como padrão dos próximos meses', type: 'checkbox', value: false }],
+    { k: 'due', label: 'Vence em', type: 'date', value: t.due || t.date },
+    { k: 'rem', label: 'Repetir este valor e este dia nos próximos meses', type: 'checkbox', value: false }],
     v => { if (!apply(v)) { alert('Informe um valor válido.'); return false; } save(); },
     [{ label: t.status === 'pago' ? 'Reabrir' : 'Paguei', fn: v => { if (t.status === 'pago') t.status = 'aberto'; else if (apply(v)) t.status = 'pago'; save(); } }, { label: 'Mais opções', fn: () => setTimeout(() => txForm(t), 0) }]);
 }
