@@ -43,7 +43,7 @@ async function startSync(session) {
     }
     syncMsg = 'sincronizado';
   } catch (e) { syncMsg = 'offline: usando os dados deste aparelho'; }
-  localStorage.setItem(KEY, JSON.stringify(S)); booting = false; render(); bankSync();
+  localStorage.setItem(KEY, JSON.stringify(S)); booting = false; render(); if (locked && localStorage.getItem(LK)) unlock(); else bankSync();
 }
 addEventListener('online', () => dirty() && flush());
 const $ = s => document.querySelector(s);
@@ -324,7 +324,7 @@ function gastosPane() {
   const sem = S.tx.filter(x => x.type === 'out' && !x.cat).length, sug = sem ? Inbox.categorize(S).length : 0;
   return `${sug ? `<div class="card" data-act="autocat"><div class="row"><div><div>${sug} despesas sem categoria</div><div class="mut">Toque para categorizar sozinho</div></div><div class="mut" aria-hidden="true">›</div></div></div>` : ''}<div class="mut">Gastos no mês de ${monLabel(mon).split('/')[0]}</div><div class="hero">${fmt(tot)}</div>
     <div class="bubbles" role="img" aria-label="Maiores categorias">${cats.slice(0, 5).map(([c, v]) => `<div class="${catCls(c)}" style="width:${Math.round(64 + v / (tot || 1) * 120)}px;height:${Math.round(64 + v / (tot || 1) * 120)}px"><span>${Math.round(v / (tot || 1) * 100)}%</span></div>`).join('')}</div>
-    <div class="card">${cats.map(([c, v]) => `<div class="item"><div class="ico ${catCls(c)}" aria-hidden="true">${esc(c.charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(c)}</div><div class="mut">${Math.round(v / (tot || 1) * 100)}%</div></div><div>${fmt(v)}</div></div>`).join('') || '<span class="mut">Sem gastos neste mês.</span>'}</div>`;
+    <div class="card">${cats.map(([c, v]) => `<div class="item"><div class="ico ${catCls(c)}" aria-hidden="true">${esc(c.charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(c)}</div><div class="mut">${Math.round(v / (tot || 1) * 100)}%</div><div class="bar thin ${catCls(c)}" aria-hidden="true"><i style="width:${Math.max(2, Math.round(v / (tot || 1) * 100))}%"></i></div></div><div>${fmt(v)}</div></div>`).join('') || '<span class="mut">Sem gastos neste mês.</span>'}</div>`;
 }
 let ip = '1A', invGeo = null;
 const PER = [['1M', 30], ['3M', 91], ['6M', 182], ['1A', 365], ['Tudo', 0]], pct1 = x => (x * 100).toFixed(1).replace('.', ',') + '%';
@@ -390,6 +390,33 @@ function bankInvCard() {
   const rows = bankGroups(), tot = rows.reduce((s, x) => s + x.saldo, 0);
   return `<h2>Nos bancos (só leitura)</h2><div class="card"><div class="row"><div class="mut">Total aplicado</div><div class="big">${fmt(tot)}</div></div>${rows.map(x => `<div class="item"><div class="ico c3" aria-hidden="true">${esc(x.nome.charAt(0))}</div><div class="grow"><div>${esc(x.nome)}</div><div class="mut">${esc(x.tipo)} · ${x.n} aplicaç${x.n === 1 ? 'ão' : 'ões'}</div></div><div>${fmt(x.saldo)}</div></div>`).join('') || '<span class="mut">Nenhum saldo aplicado.</span>'}</div>`;
 }
+
+// ---------- bloqueio por digital ----------
+// shortcut: trava de tela local (WebAuthn com verificação do aparelho, sem conferir no servidor): protege contra quem pega o celular, não contra quem mexe no código. Upgrade: verificar a assinatura no servidor.
+const LK = 'financas.lock', b64 = { e: u => btoa(String.fromCharCode(...u)), d: x => Uint8Array.from(atob(x), c => c.charCodeAt(0)) };
+let locked = !!localStorage.getItem(LK), lockMsg = '', hiddenAt = 0;
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+async function verify() {
+  await navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id: b64.d(localStorage.getItem(LK)) }], userVerification: 'required', timeout: 60000 } });
+}
+async function lockEnable() {
+  try {
+    if (!window.PublicKeyCredential || !(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())) return alert('Este aparelho não tem digital ou rosto configurado para o navegador.');
+    const c = await navigator.credentials.create({ publicKey: { challenge: rnd(32), rp: { name: 'Finanças' }, user: { id: rnd(16), name: 'dono', displayName: 'Dono' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000 } });
+    localStorage.setItem(LK, b64.e(new Uint8Array(c.rawId))); render();
+  } catch { alert('Não consegui ativar a digital. Tente de novo.'); }
+}
+async function lockDisable() { try { await verify(); localStorage.removeItem(LK); render(); } catch { alert('Precisa confirmar a digital para desativar.'); } }
+async function unlock() { try { await verify(); locked = false; lockMsg = ''; render(); bankSync(); return; } catch { lockMsg = 'Não deu. Toque para tentar de novo.'; } render(); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (user && localStorage.getItem(LK) && hiddenAt && Date.now() - hiddenAt > 30e3) { locked = true; render(); unlock(); } });
+const FP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v3a5 5 0 01-1.5 3.5M8 14a4 4 0 118 0v1a9 9 0 01-1.4 4.8M5 13a7 7 0 0114 0c0 1.6-.1 3-.4 4.2M7.5 6A7.5 7.5 0 0119.5 11"/></svg>';
+function lockView() {
+  const L = $('#lock'), on = locked && user && localStorage.getItem(LK) && !booting; L.hidden = !on;
+  if (on) L.innerHTML = `<h1>Finanças</h1><p class="mut">${esc(lockMsg || 'Confirme com a digital ou o rosto.')}</p><button class="fp" data-act="unlock" aria-label="Desbloquear">${FP}</button><button class="sec" data-act="logout">Não consigo — entrar com a senha</button>`;
+}
+async function logout() { await flush(); if (dirty() && !confirm('Há alterações que não subiram para a nuvem. Sair mesmo assim e perdê-las?')) return;
+      await db.signOut(); user = null; S = DB.toUuids({ ...DB.empty(), price: null }); localStorage.removeItem(KEY); localStorage.removeItem(LK); locked = false; dirty(false); render(); }
 const santander = () => (S.bankAcc || []).find(a => a.tipo === 'BANK' && /santander/i.test(a.nome));
 const hhmm = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const saldoCard = () => { if (!db) return ''; const a = santander();
@@ -421,7 +448,7 @@ const V = {
   },
   cats() { const n = {}; [...S.tx, ...S.fixed].forEach(x => x.cat && (n[x.cat] = (n[x.cat] || 0) + 1));
     return `<div class="row"><h1>Categorias</h1><button class="sec" data-act="goto" data-id="more">‹ Mais</button></div><div class="card">${catList().map(c => `<div class="item" data-act="cat" data-id="${esc(c)}"><div class="ico ${catCls(c)}" aria-hidden="true">${esc(c.charAt(0).toUpperCase())}</div><div class="grow">${esc(c)}</div><div class="mut">${n[c] || 0} lanç.</div></div>`).join('') || '<span class="mut">Nenhuma categoria ainda.</span>'}<div class="btns"><button data-act="addcat">+ Categoria</button></div></div>`; },
-  more() { return `<h1>Mais</h1><div class="card"><div class="btns" style="flex-direction:column"><button data-act="goto" data-id="cats">Categorias</button><button data-act="goto" data-id="plan">Fixos e parcelados</button><button class="sec" data-act="goto" data-id="tx">Todos os lançamentos</button><button class="sec" data-act="goto" data-id="inbox">Importar extrato (CSV)</button><button class="sec" data-act="export">Exportar backup</button>
+  more() { return `<h1>Mais</h1><div class="card"><div class="btns" style="flex-direction:column"><button data-act="goto" data-id="cats">Categorias</button><button data-act="goto" data-id="plan">Fixos e parcelados</button><button class="sec" data-act="goto" data-id="tx">Todos os lançamentos</button><button class="sec" data-act="goto" data-id="inbox">Importar extrato (CSV)</button><button class="sec" data-act="${localStorage.getItem(LK) ? 'lockoff' : 'lockon'}">${localStorage.getItem(LK) ? 'Desativar bloqueio por digital' : 'Ativar bloqueio por digital'}</button><button class="sec" data-act="export">Exportar backup</button>
     <button class="sec" data-act="import">Restaurar backup</button><button class="del" data-act="reset">Apagar tudo</button></div><p class="mut" style="margin-top:10px">${S.tx.length} lançamentos · ${db ? `conta ${esc(user?.email || '')} · ${esc(syncMsg)}` : 'dados só neste aparelho. Faça backup de vez em quando.'}</p>${db ? '<div class="btns"><button class="sec" data-act="logout">Sair</button></div>' : ''}</div>
     <input type="file" id="file" accept=".json" hidden>`; },
 };
@@ -431,6 +458,7 @@ function render() {
   if (booting || (db && !user)) { $('#tabs').innerHTML = ''; $('#view').innerHTML = booting ? '<p class="mut" role="status">Carregando…</p>' : V.login(); return; }
   $('#view').innerHTML = V[tab]() + (tab === 'home' ? '<button class="fab" data-act="new" aria-label="Novo lançamento">+</button>' : '')
     + (undo ? `<div class="toast" role="status"><span>${undo.label}</span><button class="sec" data-act="undo">Desfazer</button></div>` : '');
+  lockView();
   const dt = ['inbox', 'cats', 'tx', 'plan'].includes(tab) ? 'more' : tab;
   $('#tabs').innerHTML = TABS.map(t => `<a href="#" data-tab="${t[0]}" class="${t[0] === dt ? 'on' : ''}" ${t[0] === dt ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[t[0]]}</svg>${t[1]}</a>`).join('');
 }
@@ -442,8 +470,7 @@ document.addEventListener('click', async e => {
   if (d.act === 'tog') { e.stopPropagation(); const t = S.tx.find(x => x.id === d.id); t.status = t.status === 'pago' ? 'aberto' : 'pago'; delete t.got; save(); return render(); }
   const A = {
     signin: () => authGo(db.signIn), signup: () => authGo(db.signUp),
-    logout: async () => { await flush(); if (dirty() && !confirm('Há alterações que não subiram para a nuvem. Sair mesmo assim e perdê-las?')) return;
-      await db.signOut(); user = null; S = DB.toUuids({ ...DB.empty(), price: null }); localStorage.removeItem(KEY); dirty(false); render(); },
+    logout: logout, lockon: lockEnable, lockoff: lockDisable, unlock,
     iok: () => { Inbox.approve(S, d.id); save(); offerUndo(d.id, 'Aprovado'); render(); },
     iex: () => { Inbox.exclude(S, d.id); save(); offerUndo(d.id, 'Excluído (não volta)'); render(); },
     ied: () => inboxEdit(Inbox.get(S, d.id)), img: () => inboxMerge(Inbox.get(S, d.id)),
