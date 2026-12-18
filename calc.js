@@ -39,6 +39,17 @@ const Calc = {
     s = s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : (/\.\d{3}(\.|$)/.test(s) ? s.replace(/\./g, '') : s);
     return Math.round(parseFloat(s) * 100);
   },
+  // Série diária para o gráfico: valor do BTC (sats do dia x fechamento do dia) e aportado líquido (compras+taxa-vendas).
+  // prices = [{ date, close }] em centavos por BTC, ordenado. Sem histórico anterior ao dia, usa o primeiro fechamento disponível.
+  series(ops, prices, from) {
+    const o = [...ops].sort((a, b) => a.date.localeCompare(b.date)); if (!o.length || !prices.length) return [];
+    const start = from && from > o[0].date ? from : o[0].date; let i = 0, sats = 0, inv = 0; const out = [];
+    for (const p of prices) {
+      while (i < o.length && o[i].date <= p.date) { const x = o[i++], k = x.type === 'buy' ? 1 : -1; sats += k * x.sats; inv += k * x.cents + (x.type === 'buy' ? (x.feeCents || 0) : 0); }
+      if (p.date >= start) out.push({ date: p.date, value: Math.round(sats * p.close / 1e8), invested: inv, sats });
+    }
+    return out;
+  },
   // Gastos (type 'out') por dia da semana (seg a dom) da semana de `today` e total da semana anterior. Datas ISO, sem fuso.
   week(tx, today) {
     const d = new Date(today + 'T00:00:00Z'), mon = new Date(d - ((d.getUTCDay() + 6) % 7) * 864e5), iso = n => new Date(mon.getTime() + n * 864e5).toISOString().slice(0, 10);
