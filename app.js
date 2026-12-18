@@ -227,7 +227,8 @@ function gastosPane() {
   const t = planMon(mon).filter(x => x.type === 'out' && !Calc.isSave(x)), tot = sum(t, () => true), by = {};
   t.forEach(x => by[x.cat || 'Sem categoria'] = (by[x.cat || 'Sem categoria'] || 0) + x.cents);
   const cats = Object.entries(by).sort((a, b) => b[1] - a[1]);
-  return `<div class="mut">Gastos no mês de ${monLabel(mon).split('/')[0]}</div><div class="hero">${fmt(tot)}</div>
+  const sem = S.tx.filter(x => x.type === 'out' && !x.cat).length, sug = sem ? Inbox.categorize(S).length : 0;
+  return `${sug ? `<div class="card" data-act="autocat"><div class="row"><div><div>${sug} despesas sem categoria</div><div class="mut">Toque para categorizar sozinho</div></div><div class="mut" aria-hidden="true">›</div></div></div>` : ''}<div class="mut">Gastos no mês de ${monLabel(mon).split('/')[0]}</div><div class="hero">${fmt(tot)}</div>
     <div class="bubbles" role="img" aria-label="Maiores categorias">${cats.slice(0, 5).map(([c, v]) => `<div class="${catCls(c)}" style="width:${Math.round(64 + v / (tot || 1) * 120)}px;height:${Math.round(64 + v / (tot || 1) * 120)}px"><span>${Math.round(v / (tot || 1) * 100)}%</span></div>`).join('')}</div>
     <div class="card">${cats.map(([c, v]) => `<div class="item"><div class="ico ${catCls(c)}" aria-hidden="true">${esc(c.charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(c)}</div><div class="mut">${Math.round(v / (tot || 1) * 100)}%</div></div><div>${fmt(v)}</div></div>`).join('') || '<span class="mut">Sem gastos neste mês.</span>'}</div>`;
 }
@@ -344,7 +345,11 @@ document.addEventListener('click', async e => {
     iok: () => { Inbox.approve(S, d.id); save(); offerUndo(d.id, 'Aprovado'); render(); },
     iex: () => { Inbox.exclude(S, d.id); save(); offerUndo(d.id, 'Excluído (não volta)'); render(); },
     ied: () => inboxEdit(Inbox.get(S, d.id)), img: () => inboxMerge(Inbox.get(S, d.id)),
-    undo: () => { [].concat(undo.id).forEach(i => Inbox.undo(S, i)); undo = null; save(); render(); }, csv: () => $('#csv').click(),
+    undo: () => { if (undo.fn) undo.fn(); else [].concat(undo.id).forEach(i => Inbox.undo(S, i)); undo = null; save(); render(); },
+    autocat: () => { const l = Inbox.categorize(S); if (!l.length) return alert('Nenhuma despesa sem categoria tem regra clara. As demais (PIX para pessoas, por exemplo) ficam para você escolher.');
+      const by = {}; l.forEach(x => by[x.cat] = (by[x.cat] || 0) + 1);
+      form('Categorizar sozinho', [{ p: `${l.length} despesas vão ganhar categoria:<br>${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([c, n]) => `<b>${esc(c)}</b> ${n}`).join(' · ')}` }, { p: 'Só entram regras claras e o que você já categorizou antes. Dá para desfazer logo depois.' }],
+        () => { Inbox.applyCats(S, l); save(); offerUndo(null, `${l.length} categorizadas`, 20000); undo.fn = () => l.forEach(x => { const t = S.tx.find(y => y.id === x.id); if (t) t.cat = ''; }); }, [], 'Categorizar'); }, csv: () => $('#csv').click(),
     new: () => txForm(), tx: () => txForm(S.tx.find(x => x.id === d.id)), genfixed: genFixed, addfixed: () => fixedForm(), fixed: () => fixedForm(S.fixed.find(x => x.id === d.id)),
     organize: () => { const pl = Inbox.plan(S), n = pl.exclude.length + pl.approve.length;
       if (!n) return form('Organizar sozinho', [{ p: 'Nada para organizar sozinho. O resto precisa da sua decisão.' }], () => {}, [], 'OK');

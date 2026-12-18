@@ -63,9 +63,24 @@ const Inbox = {
     'Housing': 'Moradia', 'Proceeds interests and dividends': 'Rendimentos' },
   // Isto não é gasto nem ganho de verdade: some em dobro se entrar (fatura já tem cada compra, transferência própria, CDB)
   SKIP: { 'Credit card payment': 'pagamento de fatura (as compras do cartão já entram)', 'Same person transfer': 'transferência entre contas suas', 'Fixed income': 'aplicação ou resgate de CDB' },
+  // Palavras que dizem a categoria (palavra inteira; as de 5+ letras também valem como começo: "supermercado"). Só o que é claro; o resto fica para você.
+  KW: { 'Compras': 'mercadolivre aliexpress amazon shopee', 'Moradia': 'aluguel condominio iptu gas', 'Energia': 'luz energia', 'Telefone e internet': 'internet vivo claro tim interblu', 'Assinaturas': 'spotify apple netflix youtube disney',
+    'Bem-estar': 'academia', 'Farmácia': 'anticoncepcional farmacia drogaria', 'Mercado': 'comida mercado supermercado sams cesta', 'Roupas': 'roupa roupas',
+    'Combustível': 'combustivel gasolina posto', 'Impostos': 'inss darf imposto', 'Serviços': 'contabilidade', 'Carro': 'carro', 'Seguros': 'seguro', 'Delivery': 'ifood',
+    'Presentes': 'presente', 'Investimento': 'guardar poupanca' },
+  kw(desc) {
+    const tk = Inbox.norm(desc).split(' ');
+    for (const [cat, ws] of Object.entries(Inbox.KW)) if (ws.split(' ').some(w => tk.some(t => t === w || (w.length >= 5 && t.startsWith(w))))) return cat;
+    return '';
+  },
+  learned(S) { const l = {}; S.tx.forEach(t => { if (t.cat) l[Inbox.norm(t.desc).split(' ').slice(0, 3).join(' ')] = t.cat; }); return l; },
+  suggest: (learn, desc, bankCat) => learn[Inbox.norm(desc).split(' ').slice(0, 3).join(' ')] || Inbox.kw(desc) || Inbox.CAT[bankCat] || '',
+  // Despesas sem categoria -> [{id, cat}] só onde há regra ou algo já aprendido; aplicar não apaga nada
+  categorize(S) { const l = Inbox.learned(S); return S.tx.filter(t => !t.cat && t.type === 'out').map(t => ({ id: t.id, cat: Inbox.suggest(l, t.desc) })).filter(x => x.cat); },
+  applyCats(S, list) { list.forEach(x => { const t = S.tx.find(y => y.id === x.id); if (t && !t.cat) t.cat = x.cat; }); },
   plan(S) {
     const pend = Inbox.pending(S), out = { exclude: [], approve: [], review: [] }, skip = new Set();
-    const learn = {}; S.tx.forEach(t => { if (t.cat) learn[Inbox.norm(t.desc).split(' ').slice(0, 3).join(' ')] = t.cat; });
+    const learn = Inbox.learned(S);
     pend.forEach(a => { const why = Inbox.SKIP[a.raw?.category]; if (why) { out.exclude.push({ id: a.id, why }); skip.add(a.id); } });
     pend.forEach(a => {                                // transferência entre contas: mesma quantia, sentidos opostos, até 3 dias, contas diferentes
       if (a.type !== 'out' || skip.has(a.id)) return;
@@ -73,7 +88,7 @@ const Inbox = {
       if (b) { skip.add(a.id); skip.add(b.id); out.exclude.push({ id: a.id, why: 'transferência entre contas suas' }, { id: b.id, why: 'transferência entre contas suas' }); }
     });
     pend.filter(a => !skip.has(a.id)).forEach(a => {
-      const cat = learn[Inbox.norm(a.desc).split(' ').slice(0, 3).join(' ')] || Inbox.CAT[a.raw?.category];
+      const cat = Inbox.suggest(learn, a.desc, a.raw?.category);
       (cat ? out.approve.push({ id: a.id, cat }) : out.review.push(a.id));
     });
     return out;
