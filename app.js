@@ -79,7 +79,8 @@ function txForm(t) {
       if (nw) S.tx.push(t); save(); },
     nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { if (confirm('Excluir este lançamento?')) { S.tx = S.tx.filter(x => x.id !== t.id); Inbox.forget(S, t); save(); } } }]);
 }
-const txRow = t => `<div class="item row" data-act="tx" data-id="${t.id}"><div><div>${esc(t.desc)}</div><div class="mut">${t.date.slice(8)}/${t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}</div></div>
+const catCls = c => 'c' + (1 + [...(c || '?')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 5);
+const txRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="ico ${catCls(t.cat)}" aria-hidden="true">${esc((t.cat || t.desc || '?').trim().charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(t.desc)}</div><div class="mut">${t.date.slice(8)}/${t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}</div></div>
   <div style="text-align:right"><div class="${t.type === 'in' ? 'ok' : ''}">${t.type === 'in' ? '+' : '−'}${fmt(t.cents)}</div><span class="chip ${t.status}" data-act="tog" data-id="${t.id}">${t.status === 'pago' ? 'pago' : 'em aberto'}</span></div></div>`;
 const monSel = () => { const ms = [...new Set([...S.tx.map(t => t.date.slice(0, 7)), mon])].sort();
   return `<select class="mon" data-act="mon">${ms.map(m => `<option value="${m}" ${m === mon ? 'selected' : ''}>${monLabel(m)}</option>`).join('')}</select>`; };
@@ -194,8 +195,13 @@ const V = {
   home() {
     const t = inMon(mon), rec = sum(t, x => x.type === 'in'), des = sum(t, x => x.type === 'out'), ab = sum(t, x => x.type === 'out' && x.status === 'aberto');
     const abertos = t.filter(x => x.type === 'out' && x.status === 'aberto').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 8);
-    return `<div class="row"><h1>Início</h1>${monSel()}</div><div class="grid"><div class="card"><div class="mut">Receitas</div><div class="big ok">${fmt(rec)}</div></div><div class="card"><div class="mut">Despesas</div><div class="big">${fmt(des)}</div></div>
-      <div class="card"><div class="mut">Sobra</div><div class="big ${rec - des < 0 ? 'bad' : 'ok'}">${fmt(rec - des)}</div></div><div class="card"><div class="mut">Em aberto</div><div class="big warn">${fmt(ab)}</div></div></div>
+    const sobra = rec - des, pct = rec ? Math.min(100, Math.round(des / rec * 100)) : 0;
+    return `<div class="top"><div class="avatar" aria-hidden="true">${esc((user?.email || 'F').charAt(0).toUpperCase())}</div>${monSel()}</div>
+      <div class="mut">Sobra do mês</div><div class="hero ${sobra < 0 ? 'bad' : ''}">${fmt(sobra)}</div>
+      <div class="delta ${sobra < 0 ? 'bad' : ''}">${rec ? pct + '% das receitas já gasto' : 'sem receitas neste mês'}</div>
+      <div class="bar" role="img" aria-label="${pct}% das receitas gasto"><i class="${des > rec ? 'over' : ''}" style="width:${pct}%"></i></div>
+      <div class="grid" style="margin-top:16px"><div class="card"><div class="mut">Receitas</div><div class="big ok">${fmt(rec)}</div></div><div class="card"><div class="mut">Despesas</div><div class="big">${fmt(des)}</div></div></div>
+      <div class="card"><div class="row"><div class="mut">Em aberto</div><div class="big warn">${fmt(ab)}</div></div></div>
       <h2>A pagar</h2><div class="card">${abertos.map(txRow).join('') || '<span class="mut">Nada em aberto 🎉</span>'}</div>`;
   },
   tx() { const t = inMon(mon).sort((a, b) => b.date.localeCompare(a.date) || a.desc.localeCompare(b.desc));
@@ -216,13 +222,14 @@ const V = {
     <button class="sec" data-act="import">Restaurar backup</button><button class="del" data-act="reset">Apagar tudo</button></div><p class="mut" style="margin-top:10px">${S.tx.length} lançamentos · ${db ? `conta ${esc(user?.email || '')} · ${esc(syncMsg)}` : 'dados só neste aparelho. Faça backup de vez em quando.'}</p>${db ? '<div class="btns"><button class="sec" data-act="logout">Sair</button></div>' : ''}</div>
     <input type="file" id="file" accept=".json" hidden>`; },
 };
-const TABS = [['home', '🏠', 'Início'], ['tx', '🧾', 'Lançar'], ['plan', '📅', 'Planejar'], ['inv', '📈', 'Invest.'], ['inbox', '📥', 'Inbox'], ['more', '⚙️', 'Mais']];
+const IC = { home: '<path d="M4 11l8-7 8 7v9H4z"/>', tx: '<path d="M7 4h10v16l-2-1.5L12 20l-3-1.5L7 20z"/><path d="M10 9h4M10 13h4"/>', plan: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/>', inv: '<path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/>', inbox: '<path d="M4 13l2-7h12l2 7v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>', more: '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>' };
+const TABS = [['home', 'Início'], ['tx', 'Lançar'], ['plan', 'Planejar'], ['inv', 'Invest.'], ['inbox', 'Inbox'], ['more', 'Mais']];
 function render() {
   if (booting || (db && !user)) { $('#tabs').innerHTML = ''; $('#view').innerHTML = booting ? '<p class="mut" role="status">Carregando…</p>' : V.login(); return; }
   const n = Inbox.pending(S).length;
   $('#view').innerHTML = V[tab]() + (tab === 'home' || tab === 'tx' ? '<button class="fab" data-act="new" aria-label="Novo lançamento">+</button>' : '')
     + (undo ? `<div class="toast" role="status"><span>${undo.label}</span><button class="sec" data-act="undo">Desfazer</button></div>` : '');
-  $('#tabs').innerHTML = TABS.map(t => `<a href="#" data-tab="${t[0]}" class="${t[0] === tab ? 'on' : ''}" ${t[0] === tab ? 'aria-current="page"' : ''}><b>${t[1]}</b>${t[2]}${t[0] === 'inbox' && n ? `<span class="badge" aria-label="${n} pendentes">${n}</span>` : ''}</a>`).join('');
+  $('#tabs').innerHTML = TABS.map(t => `<a href="#" data-tab="${t[0]}" class="${t[0] === tab ? 'on' : ''}" ${t[0] === tab ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[t[0]]}</svg>${t[1]}${t[0] === 'inbox' && n ? `<span class="badge" aria-label="${n} pendentes">${n}</span>` : ''}</a>`).join('');
 }
 
 // ---------- eventos ----------
