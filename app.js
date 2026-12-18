@@ -598,7 +598,8 @@ document.addEventListener('click', async e => {
     addport: () => form('Nova carteira', [{ k: 'n', label: 'Nome' }], v => { if (!v.n.trim()) return false; S.portfolios.push({ id: uid(), name: v.n.trim(), ops: [] }); save(); }),
     export: exportBackup,
     import: () => $('#file').click(),
-    reset: () => { if (confirm(db ? 'Apagar TODOS os dados, inclusive na nuvem?' : 'Apagar TODOS os dados deste aparelho?')) { S = { tx: [], fixed: [], installments: [], portfolios: [], price: null }; save(); render(); } },
+    reset: () => form('Apagar tudo', [{ p: `Apaga lançamentos, gastos fixos, carteiras, cartões e categorias${db ? ', também na nuvem' : ''}. Não dá para desfazer. Para confirmar, escreva APAGAR.` }, { k: 'ok', label: 'Confirmação', ph: 'APAGAR' }],
+      v => { if (v.ok.trim().toUpperCase() !== 'APAGAR') { alert('Nada foi apagado. Para apagar, escreva APAGAR.'); return false; } S = { tx: [], fixed: [], installments: [], portfolios: [], price: null }; save(); }, [], 'Apagar tudo'),
   };
   if (d.act !== 'mon') A[d.act]?.();
 });
