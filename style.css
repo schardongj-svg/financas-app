@@ -97,3 +97,6 @@ button:disabled{opacity:.5;cursor:default}
 .aviso{display:flex;gap:var(--s-3);align-items:flex-start;padding:var(--s-2) 0 0;font:var(--t-sm)}.aviso i{flex:none;width:8px;height:8px;border-radius:50%;margin-top:7px;background:var(--c-warning)}.aviso.bad i{background:var(--c-danger)}
 .avisos>.row+.aviso{margin-top:var(--s-3);border-top:1px solid var(--c-border);padding-top:var(--s-3)}
 .avisos .row button{flex:none;white-space:nowrap}
+.pg{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:108px;min-height:40px;margin-top:4px;padding:0 var(--s-3);border-radius:var(--r-pill);background:transparent;color:var(--c-text);border:1.5px solid var(--c-warning);box-shadow:none;font:var(--t-sm);white-space:nowrap}
+.pg i{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--c-warning);display:grid;place-items:center;font:700 12px/1 sans-serif;font-style:normal}
+.pg.on{background:var(--c-success);border-color:var(--c-success);color:var(--c-on-accent)}.pg.on i{border-color:currentColor}
