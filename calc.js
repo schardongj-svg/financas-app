@@ -51,6 +51,19 @@ const Calc = {
     return out;
   },
   // Gastos (type 'out') por dia da semana (seg a dom) da semana de `today` e total da semana anterior. Datas ISO, sem fuso.
+  // Visão do mês como na planilha. Só o que você lançou (o banco fica de fora); "Guardar"/Investimento não é gasto.
+  isSave: t => /^guardar/i.test(t.desc || '') || t.cat === 'Investimento',
+  month(tx) {
+    const r = { inTot: 0, inPaid: 0, inOpen: 0, outTot: 0, outPaid: 0, outOpen: 0, saveTot: 0, savePaid: 0, saveOpen: 0 };
+    for (const t of tx) {
+      if (t.src === 'openfinance') continue;
+      const k = t.type === 'in' ? 'in' : Calc.isSave(t) ? 'save' : 'out', st = t.status === 'pago' ? 'Paid' : 'Open';
+      r[k + 'Tot'] += t.cents; r[k + st] += t.cents;
+    }
+    r.sobra = r.inTot - r.outTot - r.saveTot;            // previsto: ganhos - gastos - guardar
+    r.sobraReal = r.inPaid - r.outPaid - r.savePaid;     // só o que já aconteceu
+    return r;
+  },
   week(tx, today) {
     const d = new Date(today + 'T00:00:00Z'), mon = new Date(d - ((d.getUTCDay() + 6) % 7) * 864e5), iso = n => new Date(mon.getTime() + n * 864e5).toISOString().slice(0, 10);
     const days = Array.from({ length: 7 }, (_, i) => tx.filter(t => t.type === 'out' && t.date === iso(i)).reduce((s, t) => s + t.cents, 0));

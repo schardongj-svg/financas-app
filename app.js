@@ -88,7 +88,7 @@ function txForm(t) {
     v => { const c = parseBRL(v.val); if (!v.desc.trim() || isNaN(c)) { alert('Informe descrição e valor.'); return false; }
       Object.assign(t, { type: v.type, desc: v.desc.trim(), cents: c, date: v.date, cat: v.cat.trim(), status: v.status });
       if (nw) S.tx.push(t); save(); },
-    nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { if (confirm('Excluir este lançamento?')) { S.tx = S.tx.filter(x => x.id !== t.id); Inbox.forget(S, t); save(); } } }]);
+    nw ? [] : [...(t.status === 'aberto' && !t.group && t.cents > 1 ? [{ label: t.type === 'in' ? 'Recebi parte' : 'Paguei parte', fn: () => setTimeout(() => partialForm(t), 0) }] : []), { label: 'Excluir', cls: 'del', fn: () => { if (confirm('Excluir este lançamento?')) { S.tx = S.tx.filter(x => x.id !== t.id); Inbox.forget(S, t); save(); } } }]);
 }
 const weekCard = () => { const w = Calc.week(S.tx, today), max = Math.max(...w.days, 1), d = w.prev ? Math.round((w.total - w.prev) / w.prev * 100) : null;
   return `<div class="card"><div class="mut">Gastos essa semana</div><div class="row"><div class="big">${fmt(w.total)}</div>${d === null ? '' : `<div class="delta ${d > 0 ? 'bad' : ''}">${d > 0 ? '↑' : '↓'} ${Math.abs(d)}% vs. semana passada</div>`}</div>
@@ -197,27 +197,39 @@ async function importCsv(file) {
 
 // ---------- telas ----------
 let hp = 'resumo';
+const planMon = m => inMon(m).filter(x => x.src !== 'openfinance');   // v1: o banco fica de fora dos totais (só consulta)
+const sheetRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="grow"><div>${esc(t.desc)}</div><div class="mut">${t.date.slice(8)}/${t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}</div></div>
+  <div style="text-align:right"><div>${fmt(t.cents)}</div><span class="chip ${t.status}" data-act="tog" data-id="${t.id}">${t.status === 'pago' ? (t.type === 'in' ? 'recebido' : 'pago') : 'em aberto'}</span></div></div>`;
+function partialForm(t) {                                     // divide a linha: a parte paga/recebida vira outra linha e o resto fica em aberto
+  const inn = t.type === 'in';
+  form(inn ? 'Recebi só uma parte' : 'Paguei só uma parte', [{ p: `${esc(t.desc)} · total ${fmt(t.cents)}` }, { k: 'val', label: inn ? 'Quanto recebi (R$)' : 'Quanto paguei (R$)', mode: 'decimal', ph: '0,00' }],
+    v => { const c = parseBRL(v.val); if (isNaN(c) || c <= 0 || c >= t.cents) { alert('Informe um valor maior que zero e menor que ' + fmt(t.cents) + '.'); return false; }
+      const parte = { ...t, id: uid(), cents: c, status: 'pago' }; delete parte.key;
+      t.cents -= c; if (!/\(restante\)$/.test(t.desc)) t.desc += ' (restante)'; S.tx.push(parte); save(); }, [], 'Dividir');
+}
 function resumoPane() {
-  const t = inMon(mon), rec = sum(t, x => x.type === 'in'), des = sum(t, x => x.type === 'out'), ab = sum(t, x => x.type === 'out' && x.status === 'aberto');
-  const abertos = t.filter(x => x.type === 'out' && x.status === 'aberto').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 8);
-  const sobra = rec - des, pct = rec ? Math.min(100, Math.round(des / rec * 100)) : 0, ncat = new Set(t.filter(x => x.type === 'out').map(x => x.cat || '')).size;
-  return `<div class="mut">Sobra do mês</div><div class="hero ${sobra < 0 ? 'bad' : ''}">${fmt(sobra)}</div>
-    <div class="delta ${sobra < 0 ? 'bad' : ''}">${rec ? pct + '% das receitas já gasto' : 'sem receitas neste mês'}</div>
-    <div class="bar" role="img" aria-label="${pct}% das receitas gasto"><i class="${des > rec ? 'over' : ''}" style="width:${pct}%"></i></div>
-    <div class="grid" style="margin-top:16px"><div class="card"><div class="mut">Receitas</div><div class="big ok">${fmt(rec)}</div></div>
-      <div class="card" data-act="hp" data-id="gastos"><div class="mut">Gastos · ${monLabel(mon).split('/')[0]}</div><div class="big">${fmt(des)}</div><div class="mut">${ncat} categoria${ncat === 1 ? '' : 's'}</div></div></div>
+  const t = planMon(mon).sort((a, b) => (a.status === b.status ? 0 : a.status === 'aberto' ? -1 : 1) || a.date.localeCompare(b.date) || a.desc.localeCompare(b.desc)), m = Calc.month(t);
+  const ins = t.filter(x => x.type === 'in'), outs = t.filter(x => x.type === 'out' && !Calc.isSave(x)), sv = t.filter(x => x.type === 'out' && Calc.isSave(x));
+  const bank = inMon(mon).filter(x => x.src === 'openfinance' && x.type === 'out'), pct = m.outTot ? Math.round(m.outPaid / m.outTot * 100) : 0, list = (r, e) => r.map(sheetRow).join('') || `<span class="mut">${e}</span>`;
+  return `<div class="mut">Sobra prevista · ${monLabel(mon).split('/')[0]}</div><div class="hero ${m.sobra < 0 ? 'bad' : ''}">${fmt(m.sobra)}</div>
+    <div class="delta ${m.sobraReal < 0 ? 'bad' : ''}">Até agora: ${fmt(m.sobraReal)} (recebido − pago${m.savePaid ? ' − guardado' : ''})</div>
+    <div class="grid" style="margin-top:16px"><div class="card"><div class="mut">Ganhos</div><div class="big ok">${fmt(m.inTot)}</div><div class="mut">recebido ${fmt(m.inPaid)}</div>${m.inOpen ? `<div class="warn">falta ${fmt(m.inOpen)}</div>` : ''}</div>
+      <div class="card"><div class="mut">Despesas</div><div class="big">${fmt(m.outTot)}</div><div class="mut">pago ${fmt(m.outPaid)}</div>${m.outOpen ? `<div class="warn">falta ${fmt(m.outOpen)}</div>` : ''}</div></div>
+    ${m.outTot ? `<div class="bar" role="img" aria-label="${pct}% das despesas pagas"><i style="width:${pct}%"></i></div><div class="mut">${pct}% das despesas pagas</div>` : ''}
+    <h2>Ganhos</h2><div class="card">${list(ins, 'Nenhum ganho lançado.')}</div>
+    <h2>Despesas</h2><div class="card">${list(outs, 'Nenhuma despesa lançada.')}</div>
+    ${sv.length ? `<h2>Guardar (vai para investimentos)</h2><div class="card">${list(sv, '')}<div class="row" style="padding-top:12px"><span class="mut">Total</span><b>${fmt(m.saveTot)}</b></div></div>` : ''}
     ${Inbox.pending(S).length || db ? `<div class="card" data-act="goto" data-id="inbox"><div class="row"><div><div>Caixa de entrada</div><div class="mut">${Inbox.pending(S).length ? Inbox.pending(S).length + ' para revisar' : 'nada para revisar'}</div></div><div class="mut" aria-hidden="true">›</div></div></div>` : ''}
-    ${weekCard()}
-    <div class="card"><div class="row"><div class="mut">Em aberto</div><div class="big warn">${fmt(ab)}</div></div></div>
-    <h2>A pagar</h2><div class="card">${abertos.map(txRow).join('') || '<span class="mut">Nada em aberto 🎉</span>'}</div>`;
+    ${bank.length ? `<div class="card"><div class="mut">No banco neste mês (só consulta)</div><div class="big">${fmt(sum(bank, () => true))}</div><div class="mut">${bank.length} saídas · não entram nos totais acima</div></div>` : ''}
+    ${weekCard()}`;
 }
 function gastosPane() {
-  const t = inMon(mon).filter(x => x.type === 'out'), tot = sum(t, () => true), by = {};
+  const t = planMon(mon).filter(x => x.type === 'out' && !Calc.isSave(x)), tot = sum(t, () => true), by = {};
   t.forEach(x => by[x.cat || 'Sem categoria'] = (by[x.cat || 'Sem categoria'] || 0) + x.cents);
   const cats = Object.entries(by).sort((a, b) => b[1] - a[1]);
   return `<div class="mut">Gastos no mês de ${monLabel(mon).split('/')[0]}</div><div class="hero">${fmt(tot)}</div>
-    <div class="bubbles" role="img" aria-label="Maiores categorias">${cats.slice(0, 5).map(([c, v]) => `<div class="${catCls(c)}" style="width:${Math.round(64 + v / tot * 120)}px;height:${Math.round(64 + v / tot * 120)}px"><span>${Math.round(v / tot * 100)}%</span></div>`).join('')}</div>
-    <div class="card">${cats.map(([c, v]) => `<div class="item"><div class="ico ${catCls(c)}" aria-hidden="true">${esc(c.charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(c)}</div><div class="mut">${Math.round(v / tot * 100)}%</div></div><div>${fmt(v)}</div></div>`).join('') || '<span class="mut">Sem gastos neste mês.</span>'}</div>`;
+    <div class="bubbles" role="img" aria-label="Maiores categorias">${cats.slice(0, 5).map(([c, v]) => `<div class="${catCls(c)}" style="width:${Math.round(64 + v / (tot || 1) * 120)}px;height:${Math.round(64 + v / (tot || 1) * 120)}px"><span>${Math.round(v / (tot || 1) * 100)}%</span></div>`).join('')}</div>
+    <div class="card">${cats.map(([c, v]) => `<div class="item"><div class="ico ${catCls(c)}" aria-hidden="true">${esc(c.charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(c)}</div><div class="mut">${Math.round(v / (tot || 1) * 100)}%</div></div><div>${fmt(v)}</div></div>`).join('') || '<span class="mut">Sem gastos neste mês.</span>'}</div>`;
 }
 let ip = '1A', invGeo = null;
 const PER = [['1M', 30], ['3M', 91], ['6M', 182], ['1A', 365], ['Tudo', 0]], pct1 = x => (x * 100).toFixed(1).replace('.', ',') + '%';
