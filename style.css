@@ -54,3 +54,11 @@ select.mon{width:auto;display:inline-block;border-radius:var(--r-pill);border-co
 .wk i{display:block;width:60%;max-width:28px;border-radius:var(--r-pill);background:var(--c-accent);min-height:0}
 .wk i.zero{width:14px;height:14px;border:1.5px dashed var(--c-border-input);background:none}
 .wk span{font:var(--t-xs);color:var(--c-text-muted)}.wk .hoje span{color:var(--c-text);font-weight:700}
+/* abas em pílula (topo do Início), bolhas de gasto e gráfico de linha */
+.pills{display:flex;gap:var(--s-2);overflow-x:auto;margin:0 0 var(--s-4);padding-bottom:2px}
+.pill{background:var(--c-surface-2);color:var(--c-text);border:1px solid var(--c-border);min-height:40px;white-space:nowrap}
+.pill.on{background:var(--c-text);color:var(--c-bg);border-color:var(--c-text)}
+.bubbles{display:flex;flex-wrap:wrap;gap:var(--s-2);justify-content:center;align-items:center;margin:var(--s-4) 0}
+.bubbles>div{border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;background:var(--c-surface)}
+.bubbles span{color:var(--c-text);font:var(--t-sm);font-weight:700}
+.chart{width:100%;height:auto;margin-top:var(--s-3);color:var(--c-accent)}

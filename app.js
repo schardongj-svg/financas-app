@@ -185,6 +185,42 @@ async function importCsv(file) {
 }
 
 // ---------- telas ----------
+let hp = 'resumo';
+function resumoPane() {
+  const t = inMon(mon), rec = sum(t, x => x.type === 'in'), des = sum(t, x => x.type === 'out'), ab = sum(t, x => x.type === 'out' && x.status === 'aberto');
+  const abertos = t.filter(x => x.type === 'out' && x.status === 'aberto').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 8);
+  const sobra = rec - des, pct = rec ? Math.min(100, Math.round(des / rec * 100)) : 0, ncat = new Set(t.filter(x => x.type === 'out').map(x => x.cat || '')).size;
+  return `<div class="mut">Sobra do mês</div><div class="hero ${sobra < 0 ? 'bad' : ''}">${fmt(sobra)}</div>
+    <div class="delta ${sobra < 0 ? 'bad' : ''}">${rec ? pct + '% das receitas já gasto' : 'sem receitas neste mês'}</div>
+    <div class="bar" role="img" aria-label="${pct}% das receitas gasto"><i class="${des > rec ? 'over' : ''}" style="width:${pct}%"></i></div>
+    <div class="grid" style="margin-top:16px"><div class="card"><div class="mut">Receitas</div><div class="big ok">${fmt(rec)}</div></div>
+      <div class="card" data-act="hp" data-id="gastos"><div class="mut">Gastos · ${monLabel(mon).split('/')[0]}</div><div class="big">${fmt(des)}</div><div class="mut">${ncat} categoria${ncat === 1 ? '' : 's'}</div></div></div>
+    ${weekCard()}
+    <div class="card"><div class="row"><div class="mut">Em aberto</div><div class="big warn">${fmt(ab)}</div></div></div>
+    <h2>A pagar</h2><div class="card">${abertos.map(txRow).join('') || '<span class="mut">Nada em aberto 🎉</span>'}</div>`;
+}
+function gastosPane() {
+  const t = inMon(mon).filter(x => x.type === 'out'), tot = sum(t, () => true), by = {};
+  t.forEach(x => by[x.cat || 'Sem categoria'] = (by[x.cat || 'Sem categoria'] || 0) + x.cents);
+  const cats = Object.entries(by).sort((a, b) => b[1] - a[1]);
+  return `<div class="mut">Gastos no mês de ${monLabel(mon).split('/')[0]}</div><div class="hero">${fmt(tot)}</div>
+    <div class="bubbles" role="img" aria-label="Maiores categorias">${cats.slice(0, 5).map(([c, v]) => `<div class="${catCls(c)}" style="width:${Math.round(64 + v / tot * 120)}px;height:${Math.round(64 + v / tot * 120)}px"><span>${Math.round(v / tot * 100)}%</span></div>`).join('')}</div>
+    <div class="card">${cats.map(([c, v]) => `<div class="item"><div class="ico ${catCls(c)}" aria-hidden="true">${esc(c.charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(c)}</div><div class="mut">${Math.round(v / tot * 100)}%</div></div><div>${fmt(v)}</div></div>`).join('') || '<span class="mut">Sem gastos neste mês.</span>'}</div>`;
+}
+function invPane() {
+  const all = S.portfolios.map(p => { try { return Calc.position(p.ops); } catch { return { cost: 0, sats: 0 }; } });
+  const cost = all.reduce((s, x) => s + x.cost, 0), sat = all.reduce((s, x) => s + x.sats, 0), m = prc() ? Calc.mark({ sats: sat, cost }, prc()) : null;
+  const ops = S.portfolios.flatMap(p => p.ops).sort((a, b) => a.date.localeCompare(b.date)); let run = 0;
+  const pts = ops.map(o => (run += (o.type === 'buy' ? 1 : -1) * o.cents)); if (m) pts.push(m.value);
+  const mx = Math.max(...pts, 1), mn = Math.min(...pts, 0), W = 300, H = 110, xy = pts.map((v, i) => [pts.length > 1 ? i / (pts.length - 1) * W : W, H - (v - mn) / ((mx - mn) || 1) * (H - 8) - 4]);
+  const line = xy.map(p => p.join(',')).join(' ');
+  return `<div class="row"><div><div class="mut">Valor investido</div><div class="hero">${fmt(m ? m.value : cost)}</div></div><button data-act="invest">Investir</button></div>
+    ${m ? `<div class="delta ${m.pnl < 0 ? 'bad' : ''}">${m.pnl < 0 ? '↓' : '↑'} ${fmt(Math.abs(m.pnl))} (${(m.pct * 100).toFixed(1).replace('.', ',')}%) desde o início</div>` : '<div class="mut">Toque em “BTC” para buscar a cotação.</div>'}
+    ${pts.length > 1 ? `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução do valor investido"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><polygon fill="url(#g)" points="0,${H} ${line} ${W},${H}"/><polyline fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${line}"/></svg>` : ''}
+    <div class="row" style="margin-top:16px"><h2 style="margin:0">Seus títulos (${S.portfolios.length})</h2><button class="sec" data-act="price">${prc() ? 'BTC ' + fmt(prc()) : 'Cotação'} ↻</button></div>
+    <div class="card">${S.portfolios.map((p, i) => `<div class="item" data-act="port" data-id="${p.id}"><div class="ico c1" aria-hidden="true">₿</div><div class="grow"><div>${esc(p.name)}</div><div class="mut">${btc(all[i].sats)} BTC</div></div><div>${prc() ? fmt(Calc.mark(all[i], prc()).value) : fmt(all[i].cost)}</div></div>${openP === p.id ? portView(p) : ''}`).join('') || '<span class="mut">Nenhuma carteira ainda.</span>'}</div>
+    <div class="btns"><button class="sec" data-act="addport">+ Carteira</button></div>`;
+}
 const V = {
   login() { return `<h1>Entrar</h1><div class="card"><p class="mut">Seus dados ficam na sua conta. Na primeira vez, toque em Criar conta (senha com 10 ou mais caracteres).</p>
     <label for="lemail">E-mail</label><input id="lemail" type="email" autocomplete="email" value="${esc(login.email)}">
@@ -196,17 +232,9 @@ const V = {
       ${p.map(inboxCard).join('') || '<div class="card empty">Nada para revisar.<div><button class="sec" data-act="csv">Importar extrato (CSV)</button></div></div>'}
       <p class="mut">Nada entra nos números antes de você aprovar. O que você exclui aqui não volta.</p>`; },
   home() {
-    const t = inMon(mon), rec = sum(t, x => x.type === 'in'), des = sum(t, x => x.type === 'out'), ab = sum(t, x => x.type === 'out' && x.status === 'aberto');
-    const abertos = t.filter(x => x.type === 'out' && x.status === 'aberto').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 8);
-    const sobra = rec - des, pct = rec ? Math.min(100, Math.round(des / rec * 100)) : 0;
+    const pane = { resumo: resumoPane, gastos: gastosPane, inv: invPane }[hp]();
     return `<div class="top"><div class="avatar" aria-hidden="true">${esc((user?.email || 'F').charAt(0).toUpperCase())}</div>${monSel()}</div>
-      <div class="mut">Sobra do mês</div><div class="hero ${sobra < 0 ? 'bad' : ''}">${fmt(sobra)}</div>
-      <div class="delta ${sobra < 0 ? 'bad' : ''}">${rec ? pct + '% das receitas já gasto' : 'sem receitas neste mês'}</div>
-      <div class="bar" role="img" aria-label="${pct}% das receitas gasto"><i class="${des > rec ? 'over' : ''}" style="width:${pct}%"></i></div>
-      ${weekCard()}
-      <div class="grid" style="margin-top:16px"><div class="card"><div class="mut">Receitas</div><div class="big ok">${fmt(rec)}</div></div><div class="card"><div class="mut">Despesas</div><div class="big">${fmt(des)}</div></div></div>
-      <div class="card"><div class="row"><div class="mut">Em aberto</div><div class="big warn">${fmt(ab)}</div></div></div>
-      <h2>A pagar</h2><div class="card">${abertos.map(txRow).join('') || '<span class="mut">Nada em aberto 🎉</span>'}</div>`;
+      <div class="pills" role="tablist">${[['resumo', 'Resumo'], ['gastos', 'Gastos'], ['inv', 'Investimentos']].map(([k, l]) => `<button role="tab" aria-selected="${k === hp}" class="pill ${k === hp ? 'on' : ''}" data-act="hp" data-id="${k}">${l}</button>`).join('')}</div>${pane}`;
   },
   tx() { const t = inMon(mon).sort((a, b) => b.date.localeCompare(a.date) || a.desc.localeCompare(b.desc));
     return `<div class="row"><h1>Lançamentos</h1>${monSel()}</div><div class="card">${t.map(txRow).join('') || '<span class="mut">Sem lançamentos neste mês.</span>'}</div>`; },
@@ -217,21 +245,16 @@ const V = {
       <div class="btns"><button data-act="addfixed">+ Fixo</button></div></div>
       <h2>Compras parceladas</h2><div class="card">${gs || '<span class="mut">Nenhuma.</span>'}<div class="btns"><button data-act="addinst">+ Parcelada</button></div></div>`;
   },
-  inv() { const all = S.portfolios.map(p => { try { return Calc.position(p.ops); } catch { return { cost: 0, sats: 0 }; } });
-    const cost = all.reduce((s, x) => s + x.cost, 0), sat = all.reduce((s, x) => s + x.sats, 0), m = prc() ? Calc.mark({ sats: sat, cost }, prc()) : null;
-    return `<div class="row"><h1>Investimentos</h1><button class="sec" data-act="price">${prc() ? 'BTC ' + fmt(prc()) : 'Cotação'} ↻</button></div>
-      ${m ? `<div class="card"><div class="mut">Total (todas as carteiras)</div><div class="big ${m.pnl < 0 ? 'bad' : 'ok'}">${m.pnl < 0 ? '−' : '+'}${fmt(Math.abs(m.pnl))}</div><div class="mut">custo ${fmt(cost)} → valor ${fmt(m.value)}</div></div>` : '<div class="card mut">Toque em ↻ para buscar a cotação do BTC.</div>'}
-      ${S.portfolios.map(portView).join('')}<div class="btns"><button class="sec" data-act="addport">+ Carteira</button></div>`; },
   more() { return `<h1>Mais</h1><div class="card"><div class="btns" style="flex-direction:column"><button data-act="seed">Carregar dados iniciais (seed.json)</button><button class="sec" data-act="export">Exportar backup</button>
     <button class="sec" data-act="import">Restaurar backup</button><button class="del" data-act="reset">Apagar tudo</button></div><p class="mut" style="margin-top:10px">${S.tx.length} lançamentos · ${db ? `conta ${esc(user?.email || '')} · ${esc(syncMsg)}` : 'dados só neste aparelho. Faça backup de vez em quando.'}</p>${db ? '<div class="btns"><button class="sec" data-act="logout">Sair</button></div>' : ''}</div>
     <input type="file" id="file" accept=".json" hidden>`; },
 };
 const IC = { home: '<path d="M4 11l8-7 8 7v9H4z"/>', tx: '<path d="M7 4h10v16l-2-1.5L12 20l-3-1.5L7 20z"/><path d="M10 9h4M10 13h4"/>', plan: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/>', inv: '<path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/>', inbox: '<path d="M4 13l2-7h12l2 7v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>', more: '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>' };
-const TABS = [['home', 'Início'], ['tx', 'Lançar'], ['plan', 'Planejar'], ['inv', 'Invest.'], ['inbox', 'Inbox'], ['more', 'Mais']];
+const TABS = [['home', 'Início'], ['tx', 'Lançar'], ['inbox', 'Inbox'], ['plan', 'Planejar'], ['more', 'Mais']];
 function render() {
   if (booting || (db && !user)) { $('#tabs').innerHTML = ''; $('#view').innerHTML = booting ? '<p class="mut" role="status">Carregando…</p>' : V.login(); return; }
   const n = Inbox.pending(S).length;
-  $('#view').innerHTML = V[tab]() + (tab === 'home' || tab === 'tx' ? '<button class="fab" data-act="new" aria-label="Novo lançamento">+</button>' : '')
+  $('#view').innerHTML = V[tab]() + ((tab === 'home' && hp !== 'inv') || tab === 'tx' ? '<button class="fab" data-act="new" aria-label="Novo lançamento">+</button>' : '')
     + (undo ? `<div class="toast" role="status"><span>${undo.label}</span><button class="sec" data-act="undo">Desfazer</button></div>` : '');
   $('#tabs').innerHTML = TABS.map(t => `<a href="#" data-tab="${t[0]}" class="${t[0] === tab ? 'on' : ''}" ${t[0] === tab ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[t[0]]}</svg>${t[1]}${t[0] === 'inbox' && n ? `<span class="badge" aria-label="${n} pendentes">${n}</span>` : ''}</a>`).join('');
 }
@@ -250,6 +273,9 @@ document.addEventListener('click', async e => {
     ied: () => inboxEdit(Inbox.get(S, d.id)), img: () => inboxMerge(Inbox.get(S, d.id)),
     undo: () => { Inbox.undo(S, undo.id); undo = null; save(); render(); }, csv: () => $('#csv').click(),
     new: () => txForm(), tx: () => txForm(S.tx.find(x => x.id === d.id)), genfixed: genFixed, addfixed: () => fixedForm(), fixed: () => fixedForm(S.fixed.find(x => x.id === d.id)),
+    hp: () => { hp = d.id; render(); },
+    invest: () => { if (S.portfolios.length === 1) return opForm(S.portfolios[0]); if (!S.portfolios.length) return alert('Crie uma carteira primeiro (+ Carteira).');
+      form('Investir em qual carteira?', [{ k: 'p', label: 'Carteira', options: S.portfolios.map(p => [p.id, p.name]), value: S.portfolios[0].id }], v => { const p = S.portfolios.find(x => x.id === v.p); setTimeout(() => opForm(p), 0); }); },
     addinst: instForm, price: refreshPrice, port: () => { openP = openP === d.id ? null : d.id; render(); }, addop: () => opForm(S.portfolios.find(x => x.id === d.id)),
     op: () => { const p = S.portfolios.find(x => x.id === d.p); opForm(p, p.ops.find(x => x.id === d.id)); },
     addport: () => form('Nova carteira', [{ k: 'n', label: 'Nome' }], v => { if (!v.n.trim()) return false; S.portfolios.push({ id: uid(), name: v.n.trim(), ops: [] }); save(); }),
