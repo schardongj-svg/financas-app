@@ -170,7 +170,7 @@ async function authGo(fn) {
 
 // ---------- caixa de entrada ----------
 let undo = null, undoTimer;
-const offerUndo = (id, label) => { undo = { id, label }; clearTimeout(undoTimer); undoTimer = setTimeout(() => { undo = null; render(); }, 6000); };
+const offerUndo = (id, label, ms = 6000) => { undo = { id, label }; clearTimeout(undoTimer); undoTimer = setTimeout(() => { undo = null; render(); }, ms); };
 const inboxCard = it => `<div class="card inbox"><div class="meta">${{ extrato: 'Extrato', openfinance: 'Banco', comprovante: 'Comprovante', manual: 'Manual' }[it.source] || esc(it.source)} · ${it.date.split('-').reverse().join('/')}</div>
   <div class="row"><div>${esc(it.desc)}<div class="mut">${it.cat ? esc(it.cat) : 'sem categoria'}</div></div><div class="big ${it.type === 'in' ? 'ok' : ''}">${it.type === 'in' ? '+' : '−'}${fmt(it.cents)}</div></div>
   <div class="acts"><button data-act="iok" data-id="${it.id}" aria-label="Aprovar ${esc(it.desc)} ${fmt(it.cents)}">Aprovar</button>
@@ -239,7 +239,7 @@ const V = {
     <div class="btns"><button data-act="signin">Entrar</button><button class="sec" data-act="signup">Criar conta</button></div>
     ${login.msg ? `<p class="mut" role="status" style="margin-top:12px">${esc(login.msg)}</p>` : ''}</div>`; },
   inbox() { const p = Inbox.pending(S);
-    return `<div class="row"><h1>Caixa de entrada</h1><div class="btns" style="margin:0">${db ? '<button data-act="obsync">Buscar do banco</button>' : ''}<button class="sec" data-act="csv">Importar CSV</button></div></div>${obMsg ? `<p class="mut" role="status">${esc(obMsg)}</p>` : ''}<input type="file" id="csv" accept=".csv,text/csv,.txt" hidden>
+    return `<div class="row"><h1>Caixa de entrada</h1><div class="btns" style="margin:0">${db ? '<button data-act="obsync">Buscar do banco</button>' : ''}${p.length ? '<button data-act="organize">Organizar sozinho</button>' : ''}<button class="sec" data-act="csv">Importar CSV</button></div></div>${obMsg ? `<p class="mut" role="status">${esc(obMsg)}</p>` : ''}<input type="file" id="csv" accept=".csv,text/csv,.txt" hidden>
       ${p.map(inboxCard).join('') || '<div class="card empty">Nada para revisar.<div><button class="sec" data-act="csv">Importar extrato (CSV)</button></div></div>'}
       <p class="mut">Nada entra nos números antes de você aprovar. O que você exclui aqui não volta.</p>`; },
   home() {
@@ -282,8 +282,13 @@ document.addEventListener('click', async e => {
     iok: () => { Inbox.approve(S, d.id); save(); offerUndo(d.id, 'Aprovado'); render(); },
     iex: () => { Inbox.exclude(S, d.id); save(); offerUndo(d.id, 'Excluído (não volta)'); render(); },
     ied: () => inboxEdit(Inbox.get(S, d.id)), img: () => inboxMerge(Inbox.get(S, d.id)),
-    undo: () => { Inbox.undo(S, undo.id); undo = null; save(); render(); }, csv: () => $('#csv').click(),
+    undo: () => { [].concat(undo.id).forEach(i => Inbox.undo(S, i)); undo = null; save(); render(); }, csv: () => $('#csv').click(),
     new: () => txForm(), tx: () => txForm(S.tx.find(x => x.id === d.id)), genfixed: genFixed, addfixed: () => fixedForm(), fixed: () => fixedForm(S.fixed.find(x => x.id === d.id)),
+    organize: () => { const pl = Inbox.plan(S), n = pl.exclude.length + pl.approve.length;
+      if (!n) return alert('Nada para organizar sozinho. O resto precisa da sua decisão.');
+      const por = {}; pl.exclude.forEach(x => por[x.why] = (por[x.why] || 0) + 1);
+      if (!confirm(`Organizar sozinho?\n\n• Aprovar ${pl.approve.length} com a categoria do banco\n• Excluir ${pl.exclude.length} que só duplicariam: ${Object.entries(por).map(([k, v]) => v + ' ' + k).join('; ') || 'nenhum'}\n• Deixar ${pl.review.length} para você (PIX e o que não reconheço)\n\nVocê pode desfazer logo depois.`)) return;
+      const ids = Inbox.apply(S, pl); save(); offerUndo(ids, `${n} organizados`, 20000); render(); },
     obsync: obSync,
     hp: () => { hp = d.id; render(); },
     invest: () => { if (S.portfolios.length === 1) return opForm(S.portfolios[0]); if (!S.portfolios.length) return alert('Crie uma carteira primeiro (+ Carteira).');

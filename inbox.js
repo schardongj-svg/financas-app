@@ -55,6 +55,34 @@ const Inbox = {
     it.status = 'pendente'; delete it.txId;
   },
 
+  // ---- Organizar sozinho: só regras claras; o que for incerto (PIX, categoria desconhecida) fica para o usuário ----
+  // Categorias do banco (Pluggy) -> nome em português. 'Transfer - PIX' fica de fora de propósito: PIX pode ser qualquer coisa.
+  CAT: { 'Groceries': 'Mercado', 'Services': 'Serviços', 'Shopping': 'Compras', 'Gas stations': 'Combustível', 'Digital services': 'Assinaturas', 'Parking': 'Estacionamento',
+    'Telecommunications': 'Telefone e internet', 'Clothing': 'Roupas', 'Pharmacy': 'Farmácia', 'Eating out': 'Restaurantes', 'Bookstore': 'Livros', 'Food delivery': 'Delivery',
+    'Tolls and in vehicle payment': 'Pedágio', 'Lottery': 'Loteria', 'Wellness': 'Bem-estar', 'Taxes': 'Impostos', 'Office supplies': 'Escritório', 'Electricity': 'Energia',
+    'Housing': 'Moradia', 'Proceeds interests and dividends': 'Rendimentos' },
+  // Isto não é gasto nem ganho de verdade: some em dobro se entrar (fatura já tem cada compra, transferência própria, CDB)
+  SKIP: { 'Credit card payment': 'pagamento de fatura (as compras do cartão já entram)', 'Same person transfer': 'transferência entre contas suas', 'Fixed income': 'aplicação ou resgate de CDB' },
+  plan(S) {
+    const pend = Inbox.pending(S), out = { exclude: [], approve: [], review: [] }, skip = new Set();
+    const learn = {}; S.tx.forEach(t => { if (t.cat) learn[Inbox.norm(t.desc).split(' ').slice(0, 3).join(' ')] = t.cat; });
+    pend.forEach(a => { const why = Inbox.SKIP[a.raw?.category]; if (why) { out.exclude.push({ id: a.id, why }); skip.add(a.id); } });
+    pend.forEach(a => {                                // transferência entre contas: mesma quantia, sentidos opostos, até 3 dias, contas diferentes
+      if (a.type !== 'out' || skip.has(a.id)) return;
+      const b = pend.find(x => x.type === 'in' && !skip.has(x.id) && x.cents === a.cents && Math.abs(Date.parse(x.date) - Date.parse(a.date)) <= 3 * 864e5 && x.raw?.accountId && a.raw?.accountId && x.raw.accountId !== a.raw.accountId);
+      if (b) { skip.add(a.id); skip.add(b.id); out.exclude.push({ id: a.id, why: 'transferência entre contas suas' }, { id: b.id, why: 'transferência entre contas suas' }); }
+    });
+    pend.filter(a => !skip.has(a.id)).forEach(a => {
+      const cat = learn[Inbox.norm(a.desc).split(' ').slice(0, 3).join(' ')] || Inbox.CAT[a.raw?.category];
+      (cat ? out.approve.push({ id: a.id, cat }) : out.review.push(a.id));
+    });
+    return out;
+  },
+  apply(S, plan) {
+    plan.exclude.forEach(x => Inbox.exclude(S, x.id)); plan.approve.forEach(x => Inbox.approve(S, x.id, { cat: x.cat }));
+    return [...plan.exclude, ...plan.approve].map(x => x.id);
+  },
+
   parseDate(s) {
     const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s), d = m ? `${m[3]}-${m[2]}-${m[1]}` : s;
     return /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d ? d : null;
