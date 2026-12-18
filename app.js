@@ -222,12 +222,14 @@ function gastosPane() {
 function invPane() {
   const all = S.portfolios.map(p => { try { return Calc.position(p.ops); } catch { return { cost: 0, sats: 0 }; } });
   const cost = all.reduce((s, x) => s + x.cost, 0), sat = all.reduce((s, x) => s + x.sats, 0), m = prc() ? Calc.mark({ sats: sat, cost }, prc()) : null;
+  const btcV = m ? m.value : cost, bankT = (S.bankInv || []).reduce((t, x) => t + Math.max(x.saldoCents, 0), 0);
   const ops = S.portfolios.flatMap(p => p.ops).sort((a, b) => a.date.localeCompare(b.date)); let run = 0;
   const pts = ops.map(o => (run += (o.type === 'buy' ? 1 : -1) * o.cents)); if (m) pts.push(m.value);
   const mx = Math.max(...pts, 1), mn = Math.min(...pts, 0), W = 300, H = 110, xy = pts.map((v, i) => [pts.length > 1 ? i / (pts.length - 1) * W : W, H - (v - mn) / ((mx - mn) || 1) * (H - 8) - 4]);
   const line = xy.map(p => p.join(',')).join(' ');
-  return `<div class="row"><div><div class="mut">Valor investido</div><div class="hero">${fmt(m ? m.value : cost)}</div></div><button data-act="invest">Investir</button></div>
-    ${m ? `<div class="delta ${m.pnl < 0 ? 'bad' : ''}">${m.pnl < 0 ? '↓' : '↑'} ${fmt(Math.abs(m.pnl))} (${(m.pct * 100).toFixed(1).replace('.', ',')}%) desde o início</div>` : '<div class="mut">Toque em “BTC” para buscar a cotação.</div>'}
+  return `<div class="row"><div><div class="mut">Total investido</div><div class="hero">${fmt(btcV + bankT)}</div></div><button data-act="invest">Investir</button></div>
+    <div class="mut">BTC ${fmt(btcV)}${bankT ? ' · Bancos ' + fmt(bankT) : ''}</div>
+    ${m ? `<div class="delta ${m.pnl < 0 ? 'bad' : ''}">BTC ${m.pnl < 0 ? '↓' : '↑'} ${fmt(Math.abs(m.pnl))} (${(m.pct * 100).toFixed(1).replace('.', ',')}%) desde o início</div>` : '<div class="mut">Toque em “BTC” para buscar a cotação.</div>'}
     ${pts.length > 1 ? `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução do valor investido"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><polygon fill="url(#g)" points="0,${H} ${line} ${W},${H}"/><polyline fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${line}"/></svg>` : ''}
     <div class="row" style="margin-top:16px"><h2 style="margin:0">Seus títulos (${S.portfolios.length})</h2><button class="sec" data-act="price">${prc() ? 'BTC ' + fmt(prc()) : 'Cotação'} ↻</button></div>
     <div class="card">${S.portfolios.map((p, i) => `<div class="item" data-act="port" data-id="${p.id}"><div class="ico c1" aria-hidden="true">₿</div><div class="grow"><div>${esc(p.name)}</div><div class="mut">${btc(all[i].sats)} BTC</div></div><div>${prc() ? fmt(Calc.mark(all[i], prc()).value) : fmt(all[i].cost)}</div></div>${openP === p.id ? portView(p) : ''}`).join('') || '<span class="mut">Nenhuma carteira ainda.</span>'}</div>
