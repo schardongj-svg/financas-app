@@ -208,10 +208,12 @@ function addFixed(m, only) {
   }
   return n;
 }
-// Abre o mês de hoje em diante já com os fixos. Só quando o mês ainda não tem nenhum: apagar um fixo do mês não o traz de volta.
-const ensureFixed = () => { if (mon >= today.slice(0, 7) && S.fixed.length && !S.tx.some(t => t.src === 'fixo' && t.date.startsWith(mon)) && addFixed(mon)) save(); };
+// Abre o mês de hoje em diante já com os fixos, uma vez só: o mês fica marcado (em S.exclusions, que já sobe para a nuvem) e apagar tudo depois não os gera de novo.
+const markFixed = m => { S.exclusions ||= []; if (!S.exclusions.includes('fixos:' + m)) S.exclusions.push('fixos:' + m); };
+const ensureFixed = () => { if (mon < today.slice(0, 7) || !S.fixed.length || (S.exclusions || []).includes('fixos:' + mon)) return;
+  const has = S.tx.some(t => t.src === 'fixo' && t.date.startsWith(mon)); markFixed(mon); if (!has) addFixed(mon); save(); };
 function genFixed() {
-  const n = addFixed(mon); save();
+  const n = addFixed(mon); markFixed(mon); save();
   alert(n ? `${n} fixo${n === 1 ? '' : 's'} gerado${n === 1 ? '' : 's'} em ${monLabel(mon)}. Toque na linha para ajustar o valor só deste mês.` : 'Todos os fixos já estão neste mês.'); render();
 }
 function fixoForm(t) {                                         // toque num fixo: valor só deste mês (e, se quiser, dos próximos)
