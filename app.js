@@ -3,7 +3,7 @@ const KEY = 'financas.v1';
 let S = JSON.parse(localStorage.getItem(KEY) || 'null') || { tx: [], fixed: [], installments: [], portfolios: [], price: null };
 const save = () => { localStorage.setItem(KEY, JSON.stringify(S)); queuePush(); };
 // ---------- nuvem (Supabase). Sem config.js preenchido, tudo segue local. ----------
-let db = null, user = null, booting = false, syncMsg = '', pushT, chain = Promise.resolve(), login = { email: '', msg: '' };
+let db = null, sbc = null, obMsg = '', user = null, booting = false, syncMsg = '', pushT, chain = Promise.resolve(), login = { email: '', msg: '' };
 const dirty = v => v === undefined ? localStorage.getItem(KEY + '.dirty') : v ? localStorage.setItem(KEY + '.dirty', '1') : localStorage.removeItem(KEY + '.dirty');
 function queuePush() { if (!db || !user) return; dirty(true); syncMsg = 'a sincronizar…'; clearTimeout(pushT); pushT = setTimeout(flush, 800); }
 const flush = () => (chain = chain.then(async () => {
@@ -12,6 +12,17 @@ const flush = () => (chain = chain.then(async () => {
   if (tab === 'more') render();
 }));
 function exportBackup() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = `financas-${today}.json`; a.click(); }
+async function obSync() {                          // Open Finance: a função no servidor põe as transações do banco na Inbox
+  obMsg = 'Buscando no banco…'; render();
+  try {
+    await flush();
+    const { data, error } = await sbc.functions.invoke('pluggy-sync', { body: { days: 90 } });
+    if (error) { let m = error.message; try { m = (await error.context.json()).erro || m; } catch { /* sem corpo */ } throw new Error(m); }
+    S = { ...S, ...await db.load() }; localStorage.setItem(KEY, JSON.stringify(S));
+    obMsg = data.novos ? `${data.novos} novos lançamentos na Caixa de entrada (de ${data.lidos} lidos).` : `Nada novo (${data.lidos} lidos).`;
+  } catch (e) { obMsg = 'Não deu: ' + e.message; }
+  render();
+}
 async function startSync(session) {
   user = session.user; booting = true; render();
   try {
@@ -228,7 +239,7 @@ const V = {
     <div class="btns"><button data-act="signin">Entrar</button><button class="sec" data-act="signup">Criar conta</button></div>
     ${login.msg ? `<p class="mut" role="status" style="margin-top:12px">${esc(login.msg)}</p>` : ''}</div>`; },
   inbox() { const p = Inbox.pending(S);
-    return `<div class="row"><h1>Caixa de entrada</h1><button class="sec" data-act="csv">Importar CSV</button></div><input type="file" id="csv" accept=".csv,text/csv,.txt" hidden>
+    return `<div class="row"><h1>Caixa de entrada</h1><div class="btns" style="margin:0">${db ? '<button data-act="obsync">Buscar do banco</button>' : ''}<button class="sec" data-act="csv">Importar CSV</button></div></div>${obMsg ? `<p class="mut" role="status">${esc(obMsg)}</p>` : ''}<input type="file" id="csv" accept=".csv,text/csv,.txt" hidden>
       ${p.map(inboxCard).join('') || '<div class="card empty">Nada para revisar.<div><button class="sec" data-act="csv">Importar extrato (CSV)</button></div></div>'}
       <p class="mut">Nada entra nos números antes de você aprovar. O que você exclui aqui não volta.</p>`; },
   home() {
@@ -273,6 +284,7 @@ document.addEventListener('click', async e => {
     ied: () => inboxEdit(Inbox.get(S, d.id)), img: () => inboxMerge(Inbox.get(S, d.id)),
     undo: () => { Inbox.undo(S, undo.id); undo = null; save(); render(); }, csv: () => $('#csv').click(),
     new: () => txForm(), tx: () => txForm(S.tx.find(x => x.id === d.id)), genfixed: genFixed, addfixed: () => fixedForm(), fixed: () => fixedForm(S.fixed.find(x => x.id === d.id)),
+    obsync: obSync,
     hp: () => { hp = d.id; render(); },
     invest: () => { if (S.portfolios.length === 1) return opForm(S.portfolios[0]); if (!S.portfolios.length) return alert('Crie uma carteira primeiro (+ Carteira).');
       form('Investir em qual carteira?', [{ k: 'p', label: 'Carteira', options: S.portfolios.map(p => [p.id, p.name]), value: S.portfolios[0].id }], v => { const p = S.portfolios.find(x => x.id === v.p); setTimeout(() => opForm(p), 0); }); },
@@ -292,7 +304,7 @@ document.addEventListener('change', e => {
   if (e.target.id === 'csv') { const f = e.target.files[0]; if (f) importCsv(f); }
   if (e.target.id === 'file') { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { const j = JSON.parse(t); if (!Array.isArray(j.tx)) throw 0; S = DB.toUuids({ ...DB.empty(), price: null, ...j }); save(); render(); } catch { alert('Arquivo inválido.'); } }); }
 });
-if (typeof CONFIG !== 'undefined' && CONFIG.url) { db = DB.create(supabase.createClient(CONFIG.url, CONFIG.anonKey)); booting = true; }
+if (typeof CONFIG !== 'undefined' && CONFIG.url) { sbc = supabase.createClient(CONFIG.url, CONFIG.anonKey); db = DB.create(sbc); booting = true; }
 render();
 if (db) db.session().then(s => s ? startSync(s) : (booting = false, render())).catch(() => { booting = false; render(); });
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
