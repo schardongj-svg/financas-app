@@ -474,7 +474,7 @@ async function lockEnable() {
 async function lockDisable() { try { await verify(); localStorage.removeItem(LK); render(); } catch { alert('Precisa confirmar a digital para desativar.'); } }
 async function unlock() { try { await verify(); locked = false; lockMsg = ''; render(); bankSync(); return; } catch { lockMsg = 'Não deu. Toque para tentar de novo.'; } render(); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (user && localStorage.getItem(LK) && hiddenAt && Date.now() - hiddenAt > 30e3) { locked = true; render(); unlock(); } });
-const FP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v3a5 5 0 01-1.5 3.5M8 14a4 4 0 118 0v1a9 9 0 01-1.4 4.8M5 13a7 7 0 0114 0c0 1.6-.1 3-.4 4.2M7.5 6A7.5 7.5 0 0119.5 11"/></svg>';
+const FP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>';   // Lucide (ISC)
 function lockView() {
   const L = $('#lock'), on = locked && user && localStorage.getItem(LK) && !booting; L.hidden = !on;
   if (on) L.innerHTML = `<h1>Finanças</h1><p class="mut">${esc(lockMsg || 'Confirme com a digital ou o rosto.')}</p><button class="fp" data-act="unlock" aria-label="Desbloquear">${FP}</button><button class="sec" data-act="logout">Não consigo — entrar com a senha</button>`;

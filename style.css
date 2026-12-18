@@ -80,7 +80,7 @@ select.mon{width:auto;display:inline-block;border-radius:var(--r-pill);border-co
 option{background:var(--c-solid);color:var(--c-text)}
 /* bloqueio por digital: tela cheia, opaca (os dados não aparecem por trás) */
 #lock{position:fixed;inset:0;z-index:20;background:var(--bg-orbs) fixed,var(--c-bg);display:grid;place-content:center;gap:var(--s-4);text-align:center;padding:var(--s-5)}#lock[hidden]{display:none}
-#lock .fp{width:96px;height:96px;margin:auto;border-radius:50%;padding:0;display:grid;place-items:center;box-shadow:var(--glow)}#lock .fp svg{width:48px;height:48px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#lock .fp{width:96px;height:96px;margin:auto;border-radius:50%;padding:0;display:grid;place-items:center;box-shadow:var(--glow)}#lock .fp svg{width:52px;height:52px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 @supports not (backdrop-filter:blur(1px)){.card,nav,#modal form,.toast{background:var(--c-solid)}}
 /* formulário de lançamento para o celular */
 .seg,.chips{display:flex;flex-wrap:wrap;gap:var(--s-2)}.chips{max-height:132px;overflow:auto;margin-top:var(--s-2)}
