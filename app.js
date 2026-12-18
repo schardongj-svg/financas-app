@@ -347,7 +347,7 @@ function resumoPane() {
   const t = planMon(mon).sort((a, b) => (a.status === b.status ? 0 : a.status === 'aberto' ? -1 : 1) || (a.due || a.date).localeCompare(b.due || b.date) || a.desc.localeCompare(b.desc)), m = Calc.month(t);
   const ins = t.filter(x => x.type === 'in'), outs = t.filter(x => x.type === 'out' && !Calc.isSave(x)), fxs = outs.filter(x => x.fixedId), outros = outs.filter(x => !x.fixedId), sv = t.filter(x => x.type === 'out' && Calc.isSave(x));
   const bank = inMon(mon).filter(x => x.src === 'openfinance' && x.type === 'out'), pct = m.outTot ? Math.round(m.outPaid / m.outTot * 100) : 0, list = (r, e) => r.map(sheetRow).join('') || `<span class="mut">${e}</span>`;
-  return `<div class="mut">Sobra prevista · ${monLabel(mon).split('/')[0]}</div><div class="hero ${m.sobra < 0 ? 'bad' : ''}">${fmt(m.sobra)}</div>
+  return `${avisosCard()}<div class="mut">Sobra prevista · ${monLabel(mon).split('/')[0]}</div><div class="hero ${m.sobra < 0 ? 'bad' : ''}">${fmt(m.sobra)}</div>
     <div class="delta ${m.sobraReal < 0 ? 'bad' : ''}">Até agora: ${fmt(m.sobraReal)} (recebido − pago${m.savePaid ? ' − guardado' : ''})</div>
     <div class="grid" style="margin-top:16px"><div class="card"><div class="mut">Ganhos</div><div class="big ok">${fmt(m.inTot)}</div><div class="mut">recebido ${fmt(m.inPaid)}</div>${m.inOpen ? `<div class="warn">falta ${fmt(m.inOpen)}</div>` : ''}</div>
       <div class="card"><div class="mut">Despesas</div><div class="big">${fmt(m.outTot)}</div><div class="mut">pago ${fmt(m.outPaid)}</div>${m.outOpen ? `<div class="warn">falta ${fmt(m.outOpen)}</div>` : ''}</div></div>
@@ -468,6 +468,32 @@ function lockView() {
 }
 async function logout() { await flush(); if (dirty() && !confirm('Há alterações que não subiram para a nuvem. Sair mesmo assim e perdê-las?')) return;
       await db.signOut(); user = null; S = DB.toUuids({ ...DB.empty(), price: null }); localStorage.removeItem(KEY); localStorage.removeItem(LK); locked = false; dirty(false); render(); }
+// ---------- esperto: avisos e relatório ----------
+const MESL = m => Smart.mName(m);
+function avisosCard() {
+  const a = Smart.alerts(S, mon, today);
+  return `<div class="card avisos"><div class="row"><div><div>Relatório de ${esc(MESL(mon))}</div><div class="mut">ganhos, gastos, comparativo e investimentos</div></div><button data-act="report">Gerar PDF</button></div>
+    ${a.map(x => `<div class="aviso ${x.tone}"><i aria-hidden="true"></i><span>${esc(x.text)}</span></div>`).join('')}</div>`;
+}
+function reportData() {
+  const t = planMon(mon), m = Calc.month(t), cmp = Smart.compare(S, mon), late = x => x.status === 'aberto' && (x.due || x.date) < today;
+  const row = x => ({ date: x.date, due: x.due || '', desc: x.desc, cat: x.cat || '', pay: x.pay ? payTxt(x) : '', status: x.status, cents: x.cents, got: x.got || 0, fixo: !!x.fixedId, late: late(x) });
+  const byDate = (a, b) => (a.due || a.date).localeCompare(b.due || b.date) || a.desc.localeCompare(b.desc);
+  const pf = S.portfolios.map(p => { let pos; try { pos = Calc.position(p.ops); } catch { pos = { cost: 0, sats: 0 }; } return { name: p.name, sats: pos.sats, cost: pos.cost, value: prc() ? Calc.mark(pos, prc()).value : pos.cost }; });
+  const cost = pf.reduce((a, x) => a + x.cost, 0), sat = pf.reduce((a, x) => a + x.sats, 0), mk = prc() ? Calc.mark({ sats: sat, cost }, prc()) : null, btcValue = mk ? mk.value : cost, banks = bankGroups(), bankTotal = banks.reduce((a, x) => a + x.saldo, 0), sa = santander();
+  return { title: MESL(mon), monName: MESL(mon), prevName: MESL(Smart.prevMon(mon)), gen: today.split('-').reverse().join('/'),
+    sum: { inTot: m.inTot, inPaid: m.inPaid, inOpen: m.inOpen, outTot: m.outTot, outPaid: m.outPaid, outOpen: m.outOpen, saveTot: m.saveTot, savePaid: m.savePaid, sobra: m.sobra, sobraReal: m.sobraReal },
+    alerts: Smart.alerts(S, mon, today), cmp,
+    ins: t.filter(x => x.type === 'in').sort(byDate).map(row), outs: t.filter(x => x.type === 'out' && !Calc.isSave(x)).sort(byDate).map(row), saves: t.filter(x => x.type === 'out' && Calc.isSave(x)).sort(byDate).map(row),
+    inv: { total: btcValue + bankTotal, btcValue, bankTotal, price: prc(), pnl: mk ? mk.pnl : 0, pct: mk ? pct1(mk.pct) : '-', santander: sa ? sa.saldoCents : null,
+      carteiras: pf.map(x => ({ name: x.name, btc: btc(x.sats), cost: x.cost, value: x.value })), bancos: banks.map(b => ({ nome: b.nome, tipo: b.tipo, saldo: b.saldo })),
+      ops: S.portfolios.flatMap(p => p.ops.filter(o => o.date.startsWith(mon)).map(o => ({ date: o.date, pf: p.name, type: o.type, btc: btc(o.sats), cents: o.cents }))).sort((a, b) => a.date.localeCompare(b.date)) } };
+}
+function reportPdf() {
+  const file = new File([Report.build(reportData())], `relatorio-${mon}.pdf`, { type: 'application/pdf' });
+  if (navigator.canShare?.({ files: [file] })) { navigator.share({ files: [file], title: `Relatório ${MESL(mon)}` }).catch(() => {}); return; }   // celular: abre a folha de compartilhar (Arquivos, WhatsApp…)
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
+}
 const santander = () => (S.bankAcc || []).find(a => a.tipo === 'BANK' && /santander/i.test(a.nome));
 const hhmm = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const saldoCard = () => { if (!db) return ''; const a = santander();
@@ -530,7 +556,7 @@ document.addEventListener('click', async e => {
       const by = {}; l.forEach(x => by[x.cat] = (by[x.cat] || 0) + 1);
       form('Categorizar sozinho', [{ p: `${l.length} despesas vão ganhar categoria:<br>${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([c, n]) => `<b>${esc(c)}</b> ${n}`).join(' · ')}` }, { p: 'Só entram regras claras e o que você já categorizou antes. Dá para desfazer logo depois.' }],
         () => { Inbox.applyCats(S, l); save(); offerUndo(null, `${l.length} categorizadas`, 20000); undo.fn = () => l.forEach(x => { const t = S.tx.find(y => y.id === x.id); if (t) t.cat = ''; }); }, [], 'Categorizar'); }, csv: () => $('#csv').click(),
-    new: () => txForm(), mic: listen, tx: () => { const t = S.tx.find(x => x.id === d.id); (t.fixedId ? fixoForm : t.status === 'aberto' ? gotForm : txForm)(t); }, genfixed: genFixed, addfixed: () => fixedForm(), fixed: () => fixedForm(S.fixed.find(x => x.id === d.id)),
+    new: () => txForm(), mic: listen, report: reportPdf, tx: () => { const t = S.tx.find(x => x.id === d.id); (t.fixedId ? fixoForm : t.status === 'aberto' ? gotForm : txForm)(t); }, genfixed: genFixed, addfixed: () => fixedForm(), fixed: () => fixedForm(S.fixed.find(x => x.id === d.id)),
     organize: () => { const pl = Inbox.plan(S), n = pl.exclude.length + pl.approve.length;
       if (!n) return form('Organizar sozinho', [{ p: 'Nada para organizar sozinho. O resto precisa da sua decisão.' }], () => {}, [], 'OK');
       const por = {}; pl.exclude.forEach(x => por[x.why] = (por[x.why] || 0) + 1);
