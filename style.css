@@ -93,3 +93,4 @@ details.more{margin-top:var(--s-4);border-top:1px solid var(--c-border);padding-
 .xax{display:flex;justify-content:space-between;font:var(--t-xs);color:var(--c-text-muted);margin-top:var(--s-1)}
 button:disabled{opacity:.5;cursor:default}
 .grid>*{min-width:0}.kpis .big{font:600 18px/24px var(--font-sans)}
+.yl.yr{left:auto;right:2px;color:var(--c-warning)}.lg.t{border-top:2px dashed var(--c-warning)}
