@@ -3,7 +3,7 @@ const KEY = 'financas.v1';
 let S = JSON.parse(localStorage.getItem(KEY) || 'null') || { tx: [], fixed: [], installments: [], portfolios: [], price: null };
 const save = () => { localStorage.setItem(KEY, JSON.stringify(S)); queuePush(); };
 // ---------- nuvem (Supabase). Sem config.js preenchido, tudo segue local. ----------
-let db = null, sbc = null, obMsg = '', user = null, booting = false, syncMsg = '', pushT, chain = Promise.resolve(), login = { email: '', msg: '' };
+let db = null, sbc = null, bankBusy = false, obMsg = '', user = null, booting = false, syncMsg = '', pushT, chain = Promise.resolve(), login = { email: '', msg: '' };
 const dirty = v => v === undefined ? localStorage.getItem(KEY + '.dirty') : v ? localStorage.setItem(KEY + '.dirty', '1') : localStorage.removeItem(KEY + '.dirty');
 function queuePush() { if (!db || !user) return; dirty(true); syncMsg = 'a sincronizar…'; clearTimeout(pushT); pushT = setTimeout(flush, 800); }
 const flush = () => (chain = chain.then(async () => {
@@ -12,16 +12,19 @@ const flush = () => (chain = chain.then(async () => {
   if (tab === 'more') render();
 }));
 function exportBackup() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = `financas-${today}.json`; a.click(); }
-async function obSync() {                          // Open Finance: a função no servidor põe as transações do banco na Inbox
-  obMsg = 'Buscando no banco…'; render();
+// Open Finance só para saldo e investimentos (a função no servidor lê o Pluggy; nada vira lançamento).
+// shortcut: saldo e investimentos ficam só neste aparelho (leitura) e refazem-se a cada busca; upgrade: tabela própria se precisar de histórico.
+async function bankSync(manual) {
+  if (!db || !sbc || !user || bankBusy) return;
+  if (!manual && S.bankAt && Date.now() - Date.parse(S.bankAt) < 15 * 60e3) return;
+  bankBusy = true; obMsg = 'Atualizando…'; render();
   try {
-    await flush();
-    const { data, error } = await sbc.functions.invoke('pluggy-sync', { body: { days: 90 } });
+    const { data, error } = await sbc.functions.invoke('pluggy-sync', { body: {} });
     if (error) { let m = error.message; try { m = (await error.context.json()).erro || m; } catch { /* sem corpo */ } throw new Error(m); }
-    S = { ...S, ...await db.load(), bankInv: data.investimentos || [] }; localStorage.setItem(KEY, JSON.stringify(S)); // shortcut: investimentos dos bancos ficam só neste aparelho (leitura); refazem-se a cada busca
-    obMsg = data.novos ? `${data.novos} novos lançamentos na Caixa de entrada (de ${data.lidos} lidos).` : `Nada novo (${data.lidos} lidos).`;
-  } catch (e) { obMsg = 'Não deu: ' + e.message; }
-  render();
+    S.bankInv = data.investimentos || []; S.bankAcc = (data.contas || []).map(({ nome, tipo, subtipo, saldoCents }) => ({ nome, tipo, subtipo, saldoCents }));
+    S.bankAt = new Date().toISOString(); localStorage.setItem(KEY, JSON.stringify(S)); obMsg = '';
+  } catch (e) { obMsg = 'Não consegui atualizar o banco: ' + e.message; }
+  bankBusy = false; render();
 }
 async function startSync(session) {
   user = session.user; booting = true; render();
@@ -40,7 +43,7 @@ async function startSync(session) {
     }
     syncMsg = 'sincronizado';
   } catch (e) { syncMsg = 'offline: usando os dados deste aparelho'; }
-  localStorage.setItem(KEY, JSON.stringify(S)); booting = false; render();
+  localStorage.setItem(KEY, JSON.stringify(S)); booting = false; render(); bankSync();
 }
 addEventListener('online', () => dirty() && flush());
 const $ = s => document.querySelector(s);
@@ -113,6 +116,42 @@ function txForm(t, preset) {
       if (nw) S.tx.push(t); save(); },
     nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { if (confirm('Excluir este lançamento?')) { S.tx = S.tx.filter(x => x.id !== t.id); Inbox.forget(S, t); save(); } } }]);
 }
+// ---------- assistente: frase ou voz -> lançamentos (sempre confirma antes de gravar) ----------
+let iaNote = '', iaBusy = false;
+function addAssist(it) {
+  const base = { type: it.type, cat: it.cat, ...(it.pay && { pay: it.pay }), ...(it.card && it.pay === 'cartao' && { card: it.card }), ...(it.due && { due: it.due }) };
+  const made = [];
+  if (it.n > 1 && it.type === 'out') { const g = uid(); made.g = g; S.installments.push({ id: g, desc: it.desc, total: it.cents, n: it.n }); const dues = it.due ? Calc.installments(it.cents, it.n, it.due) : null;
+    for (const p of Calc.installments(it.cents, it.n, it.date)) S.tx.push({ id: made[made.push(uid()) - 1], group: g, date: p.date, desc: `${it.desc} (${p.k}/${it.n})`, cents: p.cents, status: p.k === 1 ? it.status : 'aberto', src: 'parcela', ...base, ...(dues && { due: dues[p.k - 1].date }) });
+  } else S.tx.push({ id: made[made.push(uid()) - 1], date: it.date, desc: it.desc, cents: it.cents, status: it.status, src: 'manual', ...base });
+  return made;
+}
+async function assistRun(text) {
+  text = text.trim(); if (!text || iaBusy) return;
+  const ctx = { today, S }; let itens = [], how = 'simples';
+  if (db && sbc) {
+    iaBusy = true; iaNote = 'Entendendo…'; render();
+    try { const { data, error } = await sbc.functions.invoke('lancar-ia', { body: { texto: text, hoje: today, categorias: catList() } });
+      if (error) throw new Error(error.message); itens = Assist.fromAI(data.itens, ctx); if (itens.length) how = 'IA'; } catch { /* sem chave ou fora do ar: cai no modo simples */ }
+    iaBusy = false;
+  }
+  if (!itens.length) itens = Assist.parse(text, ctx);
+  iaNote = ''; render(); if (!itens.length) return alert('Não achei um valor nessa frase. Ex.: “gastei 45,90 no mercado”.');
+  itens.forEach(it => { if (!it.cat) it.cat = Inbox.kw(it.desc) || ''; });
+  const line = it => `<b>${esc(it.desc)}</b> · ${fmt(it.cents)}${it.n > 1 ? ` em ${it.n}x` : ''}<br><span class="mut">${it.type === 'in' ? 'receita' : 'despesa'} · ${it.cat ? esc(it.cat) : 'sem categoria'} · ${it.date.slice(8)}/${it.date.slice(5, 7)}${it.pay ? ' · ' + esc(payTxt(it)) : ''}${it.due ? ' · ' + venc(it) : ''} · ${it.status === 'pago' ? (it.type === 'in' ? 'recebido' : 'pago') : 'em aberto'}</span>`;
+  form('Confirmar', [...itens.map(it => ({ p: line(it) })), { p: how === 'IA' ? 'Entendido com IA.' : 'Modo simples (sem IA). Confira os dados.' }],
+    () => { const made = itens.map(addAssist), ids = new Set(made.flat()), gs = new Set(made.map(m => m.g).filter(Boolean)); save(); offerUndo(null, `${itens.length} lançado${itens.length > 1 ? 's' : ''}`, 15000);
+      undo.fn = () => { S.tx = S.tx.filter(x => !ids.has(x.id)); S.installments = S.installments.filter(g => !gs.has(g.id)); }; },
+    itens.length === 1 && itens[0].n === 1 ? [{ label: 'Editar', fn: () => txForm(null, { type: itens[0].type, desc: itens[0].desc, cents: itens[0].cents, date: itens[0].date, status: itens[0].status, cat: itens[0].cat, pay: itens[0].pay, card: itens[0].card, due: itens[0].due }) }] : [], 'Lançar');
+}
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+function listen() {
+  if (!SR) return alert('Este navegador não tem ditado aqui. No iPhone, toque no microfone do teclado e fale.');
+  const r = new SR(), b = document.querySelector('[data-act="mic"]'); r.lang = 'pt-BR'; r.interimResults = false; r.maxAlternatives = 1;
+  b?.classList.add('rec'); r.onend = () => b?.classList.remove('rec'); r.onerror = () => b?.classList.remove('rec');
+  r.onresult = e => { const t = e.results[0][0].transcript; const i = $('#ia'); if (i) i.value = t; assistRun(t); }; r.start();
+}
+const iaCard = () => `<form class="card ia" data-ia><label for="ia" class="mut">Lançar por texto ou voz</label><div class="iarow"><input id="ia" placeholder="gastei 45 no mercado, cartão final 1234" autocomplete="off" maxlength="600"><button type="button" class="sec mic" data-act="mic" aria-label="Falar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button><button>Lançar</button></div>${iaNote ? `<div class="mut" role="status">${esc(iaNote)}</div>` : ''}</form>`;
 // ---------- categorias ----------
 function renameCat(old, nw) {
   S.cats = [...new Set([...(S.cats || []).map(c => (c === old ? nw : c)), nw])];
@@ -275,7 +314,6 @@ function resumoPane() {
     <div class="row" style="margin-top:16px"><h2 style="margin:0">Ganhos</h2><button class="sec" data-act="newin">+ Ganho</button></div><div class="card">${list(ins, 'Nenhum ganho lançado.')}</div>
     <div class="row" style="margin-top:16px"><h2 style="margin:0">Despesas</h2><button class="sec" data-act="newout">+ Despesa</button></div><div class="card">${fxs.length ? `<div class="mut">Fixos do mês</div>${list(fxs, '')}${outros.length ? '<div class="mut" style="margin-top:12px">Outras despesas</div>' : ''}` : ''}${list(outros, fxs.length ? '' : 'Nenhuma despesa lançada.')}</div>
     ${sv.length ? `<h2>Guardar (vai para investimentos)</h2><div class="card">${list(sv, '')}<div class="row" style="padding-top:12px"><span class="mut">Total</span><b>${fmt(m.saveTot)}</b></div></div>` : ''}
-    ${Inbox.pending(S).length || db ? `<div class="card" data-act="goto" data-id="inbox"><div class="row"><div><div>Caixa de entrada</div><div class="mut">${Inbox.pending(S).length ? Inbox.pending(S).length + ' para revisar' : 'nada para revisar'}</div></div><div class="mut" aria-hidden="true">›</div></div></div>` : ''}
     ${bank.length ? `<div class="card"><div class="mut">No banco neste mês (só consulta)</div><div class="big">${fmt(sum(bank, () => true))}</div><div class="mut">${bank.length} saídas · não entram nos totais acima</div></div>` : ''}
     ${weekCard()}`;
 }
@@ -294,7 +332,7 @@ async function ensureHist(force) {                       // histórico diário d
   if (!force && S.hist && Date.now() - Date.parse(S.histAt || 0) < 6 * 36e5) return;
   try { const r = await (await fetch('https://api.binance.com/api/v3/klines?symbol=BTCBRL&interval=1d&limit=1000')).json();
     S.hist = r.map(k => ({ date: new Date(k[0]).toISOString().slice(0, 10), close: Math.round(parseFloat(k[4]) * 100) })); S.histAt = new Date().toISOString();
-    localStorage.setItem(KEY, JSON.stringify(S)); if (tab === 'home' && hp === 'inv') render(); } catch { /* offline ou bloqueado */ }
+    localStorage.setItem(KEY, JSON.stringify(S)); if (tab === 'inv') render(); } catch { /* offline ou bloqueado */ }
 }
 function donut(parts) {
   const tot = parts.reduce((t, p) => t + p.v, 0) || 1, R = 40, C = 2 * Math.PI * R; let off = 0;
@@ -348,10 +386,14 @@ function bankGroups() {
   return Object.values(g).sort((a, b) => b.saldo - a.saldo);
 }
 function bankInvCard() {
-  if (!(S.bankInv || []).length) return db ? '<p class="mut">Investimentos dos bancos: toque em “Buscar do banco” na Caixa de entrada para trazer.</p>' : '';
+  if (!(S.bankInv || []).length) return db ? '<p class="mut">Investimentos dos bancos: toque no saldo do Santander (acima) para atualizar.</p>' : '';
   const rows = bankGroups(), tot = rows.reduce((s, x) => s + x.saldo, 0);
   return `<h2>Nos bancos (só leitura)</h2><div class="card"><div class="row"><div class="mut">Total aplicado</div><div class="big">${fmt(tot)}</div></div>${rows.map(x => `<div class="item"><div class="ico c3" aria-hidden="true">${esc(x.nome.charAt(0))}</div><div class="grow"><div>${esc(x.nome)}</div><div class="mut">${esc(x.tipo)} · ${x.n} aplicaç${x.n === 1 ? 'ão' : 'ões'}</div></div><div>${fmt(x.saldo)}</div></div>`).join('') || '<span class="mut">Nenhum saldo aplicado.</span>'}</div>`;
 }
+const santander = () => (S.bankAcc || []).find(a => a.tipo === 'BANK' && /santander/i.test(a.nome));
+const hhmm = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const saldoCard = () => { if (!db) return ''; const a = santander();
+  return `<div class="card saldo" data-act="obsync" role="button" tabindex="0" aria-label="Atualizar o saldo do banco"><div><div class="mut">Saldo Santander</div><div class="big ${a && a.saldoCents < 0 ? 'bad' : ''}">${a ? fmt(a.saldoCents) : '—'}</div></div><div class="mut" style="text-align:right">${obMsg ? esc(obMsg) : S.bankAt ? 'atualizado ' + hhmm(S.bankAt) + ' ↻' : 'toque para buscar ↻'}</div></div>`; };
 const V = {
   login() { return `<h1>Entrar</h1><div class="card"><p class="mut">Seus dados ficam na sua conta. Na primeira vez, toque em Criar conta (senha com 10 ou mais caracteres).</p>
     <label for="lemail">E-mail</label><input id="lemail" type="email" autocomplete="email" value="${esc(login.email)}">
@@ -359,36 +401,37 @@ const V = {
     <div class="btns"><button data-act="signin">Entrar</button><button class="sec" data-act="signup">Criar conta</button></div>
     ${login.msg ? `<p class="mut" role="status" style="margin-top:12px">${esc(login.msg)}</p>` : ''}</div>`; },
   inbox() { const p = Inbox.pending(S);
-    return `<div class="row"><button class="sec" data-act="goto" data-id="home" aria-label="Voltar ao Início">‹ Início</button></div><div class="row"><h1>Caixa de entrada</h1><div class="btns" style="margin:0">${db ? '<button data-act="obsync">Buscar do banco</button>' : ''}${p.length ? '<button data-act="organize">Organizar sozinho</button>' : ''}<button class="sec" data-act="csv">Importar CSV</button></div></div>${obMsg ? `<p class="mut" role="status">${esc(obMsg)}</p>` : ''}<input type="file" id="csv" accept=".csv,text/csv,.txt" hidden>
+    return `<div class="row"><button class="sec" data-act="goto" data-id="more" aria-label="Voltar">‹ Mais</button></div><div class="row"><h1>Caixa de entrada</h1><div class="btns" style="margin:0">${p.length ? '<button data-act="organize">Organizar sozinho</button>' : ''}<button class="sec" data-act="csv">Importar CSV</button></div></div>${obMsg ? `<p class="mut" role="status">${esc(obMsg)}</p>` : ''}<input type="file" id="csv" accept=".csv,text/csv,.txt" hidden>
       ${p.map(inboxCard).join('') || '<div class="card empty">Nada para revisar.<div><button class="sec" data-act="csv">Importar extrato (CSV)</button></div></div>'}
       <p class="mut">Nada entra nos números antes de você aprovar. O que você exclui aqui não volta.</p>`; },
   home() {
-    const pane = { resumo: resumoPane, gastos: gastosPane, inv: invPane }[hp]();
-    return `<div class="top"><div class="avatar" aria-hidden="true">${esc((user?.email || 'F').charAt(0).toUpperCase())}</div>${monSel()}</div>
-      <div class="pills" role="tablist">${[['resumo', 'Resumo'], ['gastos', 'Gastos'], ['inv', 'Investimentos']].map(([k, l]) => `<button role="tab" aria-selected="${k === hp}" class="pill ${k === hp ? 'on' : ''}" data-act="hp" data-id="${k}">${l}</button>`).join('')}</div>${pane}`;
+    const pane = ({ resumo: resumoPane, gastos: gastosPane }[hp] || resumoPane)();
+    return `<div class="top"><div class="avatar" aria-hidden="true">${esc((user?.email || 'F').charAt(0).toUpperCase())}</div>${monSel()}</div>${saldoCard()}${iaCard()}
+      <div class="pills" role="tablist">${[['resumo', 'Resumo'], ['gastos', 'Gastos']].map(([k, l]) => `<button role="tab" aria-selected="${k === hp}" class="pill ${k === hp ? 'on' : ''}" data-act="hp" data-id="${k}">${l}</button>`).join('')}</div>${pane}`;
   },
+  inv() { return `<h1>Investimentos</h1>${saldoCard()}${invPane()}`; },
   tx() { const t = inMon(mon).sort((a, b) => b.date.localeCompare(a.date) || a.desc.localeCompare(b.desc));
-    return `<div class="row"><h1>Lançamentos</h1>${monSel()}</div><div class="card">${t.map(txRow).join('') || '<span class="mut">Sem lançamentos neste mês.</span>'}</div>`; },
+    return `<div class="row"><button class="sec" data-act="goto" data-id="more">‹ Mais</button></div><div class="row"><h1>Lançamentos</h1>${monSel()}</div><div class="card">${t.map(txRow).join('') || '<span class="mut">Sem lançamentos neste mês.</span>'}</div>`; },
   plan() {
     const gs = S.installments.map(g => { const p = S.tx.filter(x => x.group === g.id), rest = sum(p, x => x.status === 'aberto'); return `<div class="item row"><div>${esc(g.desc)}<div class="mut">${g.n}x · total ${fmt(g.total)}</div></div><div class="warn">${fmt(rest)} a pagar</div></div>`; }).join('');
-    return `<h1>Fixos e parcelados</h1><div class="row"><h2>Gastos fixos (${S.fixed.length})</h2><button class="sec" data-act="genfixed">Gerar ${monLabel(mon)}</button></div>
+    return `<div class="row"><button class="sec" data-act="goto" data-id="more">‹ Mais</button></div><h1>Fixos e parcelados</h1><div class="row"><h2>Gastos fixos (${S.fixed.length})</h2><button class="sec" data-act="genfixed">Gerar ${monLabel(mon)}</button></div>
       <div class="card">${S.fixed.map(f => `<div class="item row" data-act="fixed" data-id="${f.id}"><div>${esc(f.desc)}<div class="mut">dia ${f.day}</div></div><div>${f.cents ? fmt(f.cents) : '<span class="mut">variável</span>'}</div></div>`).join('') || '<span class="mut">Nenhum fixo.</span>'}
       <div class="btns"><button data-act="addfixed">+ Fixo</button></div></div>
       <h2>Compras parceladas</h2><div class="card">${gs || '<span class="mut">Nenhuma.</span>'}<div class="btns"><button data-act="addinst">+ Parcelada</button></div></div>`;
   },
   cats() { const n = {}; [...S.tx, ...S.fixed].forEach(x => x.cat && (n[x.cat] = (n[x.cat] || 0) + 1));
     return `<div class="row"><h1>Categorias</h1><button class="sec" data-act="goto" data-id="more">‹ Mais</button></div><div class="card">${catList().map(c => `<div class="item" data-act="cat" data-id="${esc(c)}"><div class="ico ${catCls(c)}" aria-hidden="true">${esc(c.charAt(0).toUpperCase())}</div><div class="grow">${esc(c)}</div><div class="mut">${n[c] || 0} lanç.</div></div>`).join('') || '<span class="mut">Nenhuma categoria ainda.</span>'}<div class="btns"><button data-act="addcat">+ Categoria</button></div></div>`; },
-  more() { return `<h1>Mais</h1><div class="card"><div class="btns" style="flex-direction:column"><button data-act="goto" data-id="cats">Categorias</button><button data-act="seed">Carregar dados iniciais (seed.json)</button><button class="sec" data-act="export">Exportar backup</button>
+  more() { return `<h1>Mais</h1><div class="card"><div class="btns" style="flex-direction:column"><button data-act="goto" data-id="cats">Categorias</button><button data-act="goto" data-id="plan">Fixos e parcelados</button><button class="sec" data-act="goto" data-id="tx">Todos os lançamentos</button><button class="sec" data-act="goto" data-id="inbox">Importar extrato (CSV)</button><button class="sec" data-act="export">Exportar backup</button>
     <button class="sec" data-act="import">Restaurar backup</button><button class="del" data-act="reset">Apagar tudo</button></div><p class="mut" style="margin-top:10px">${S.tx.length} lançamentos · ${db ? `conta ${esc(user?.email || '')} · ${esc(syncMsg)}` : 'dados só neste aparelho. Faça backup de vez em quando.'}</p>${db ? '<div class="btns"><button class="sec" data-act="logout">Sair</button></div>' : ''}</div>
     <input type="file" id="file" accept=".json" hidden>`; },
 };
 const IC = { home: '<path d="M4 11l8-7 8 7v9H4z"/>', tx: '<path d="M7 4h10v16l-2-1.5L12 20l-3-1.5L7 20z"/><path d="M10 9h4M10 13h4"/>', plan: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/>', inv: '<path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/>', inbox: '<path d="M4 13l2-7h12l2 7v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>', more: '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>' };
-const TABS = [['home', 'Início'], ['tx', 'Lançar'], ['plan', 'Planejar'], ['more', 'Mais']];
+const TABS = [['home', 'Início'], ['inv', 'Investimentos'], ['more', 'Mais']];
 function render() {
   if (booting || (db && !user)) { $('#tabs').innerHTML = ''; $('#view').innerHTML = booting ? '<p class="mut" role="status">Carregando…</p>' : V.login(); return; }
-  $('#view').innerHTML = V[tab]() + ((tab === 'home' && hp !== 'inv') || tab === 'tx' ? '<button class="fab" data-act="new" aria-label="Novo lançamento">+</button>' : '')
+  $('#view').innerHTML = V[tab]() + (tab === 'home' ? '<button class="fab" data-act="new" aria-label="Novo lançamento">+</button>' : '')
     + (undo ? `<div class="toast" role="status"><span>${undo.label}</span><button class="sec" data-act="undo">Desfazer</button></div>` : '');
-  const dt = tab === 'inbox' ? 'home' : tab === 'cats' ? 'more' : tab;
+  const dt = ['inbox', 'cats', 'tx', 'plan'].includes(tab) ? 'more' : tab;
   $('#tabs').innerHTML = TABS.map(t => `<a href="#" data-tab="${t[0]}" class="${t[0] === dt ? 'on' : ''}" ${t[0] === dt ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[t[0]]}</svg>${t[1]}</a>`).join('');
 }
 
@@ -409,7 +452,7 @@ document.addEventListener('click', async e => {
       const by = {}; l.forEach(x => by[x.cat] = (by[x.cat] || 0) + 1);
       form('Categorizar sozinho', [{ p: `${l.length} despesas vão ganhar categoria:<br>${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([c, n]) => `<b>${esc(c)}</b> ${n}`).join(' · ')}` }, { p: 'Só entram regras claras e o que você já categorizou antes. Dá para desfazer logo depois.' }],
         () => { Inbox.applyCats(S, l); save(); offerUndo(null, `${l.length} categorizadas`, 20000); undo.fn = () => l.forEach(x => { const t = S.tx.find(y => y.id === x.id); if (t) t.cat = ''; }); }, [], 'Categorizar'); }, csv: () => $('#csv').click(),
-    new: () => txForm(), tx: () => { const t = S.tx.find(x => x.id === d.id); (t.fixedId ? fixoForm : t.status === 'aberto' ? gotForm : txForm)(t); }, genfixed: genFixed, addfixed: () => fixedForm(), fixed: () => fixedForm(S.fixed.find(x => x.id === d.id)),
+    new: () => txForm(), mic: listen, tx: () => { const t = S.tx.find(x => x.id === d.id); (t.fixedId ? fixoForm : t.status === 'aberto' ? gotForm : txForm)(t); }, genfixed: genFixed, addfixed: () => fixedForm(), fixed: () => fixedForm(S.fixed.find(x => x.id === d.id)),
     organize: () => { const pl = Inbox.plan(S), n = pl.exclude.length + pl.approve.length;
       if (!n) return form('Organizar sozinho', [{ p: 'Nada para organizar sozinho. O resto precisa da sua decisão.' }], () => {}, [], 'OK');
       const por = {}; pl.exclude.forEach(x => por[x.why] = (por[x.why] || 0) + 1);
@@ -421,7 +464,7 @@ document.addEventListener('click', async e => {
     newin: () => txForm(null, { type: 'in', status: 'aberto', date: mon === today.slice(0, 7) ? today : mon + '-01' }),
     newout: () => txForm(null, { type: 'out', status: 'aberto', date: mon === today.slice(0, 7) ? today : mon + '-01' }),
     addcat: () => form('Nova categoria', [{ k: 'n', label: 'Nome' }], v => { const n = v.n.trim(); if (!n) return false; if (catList().includes(n)) { alert('Essa categoria já existe.'); return false; } (S.cats ||= []).push(n); save(); }),
-    obsync: obSync,
+    obsync: () => bankSync(true),
     hp: () => { hp = d.id; render(); },
     ip: () => { ip = d.id; render(); },
     invest: () => { if (S.portfolios.length === 1) return opForm(S.portfolios[0]); if (!S.portfolios.length) return alert('Crie uma carteira primeiro (+ Carteira).');
@@ -432,11 +475,10 @@ document.addEventListener('click', async e => {
     export: exportBackup,
     import: () => $('#file').click(),
     reset: () => { if (confirm(db ? 'Apagar TODOS os dados, inclusive na nuvem?' : 'Apagar TODOS os dados deste aparelho?')) { S = { tx: [], fixed: [], installments: [], portfolios: [], price: null }; save(); render(); } },
-    seed: async () => { if (S.tx.length && !confirm('Isso substitui os dados atuais. Continuar?')) return;
-      try { const j = await (await fetch('seed.json')).json(); S = DB.toUuids({ ...DB.empty(), ...S, ...j }); save(); mon = '2026-12'; render(); } catch { alert('seed.json não encontrado. Use "Restaurar backup".'); } },
   };
   if (d.act !== 'mon') A[d.act]?.();
 });
+document.addEventListener('submit', e => { if (e.target.matches('form[data-ia]')) { e.preventDefault(); assistRun(e.target.querySelector('#ia').value); } });
 document.addEventListener('change', e => {
   if (e.target.dataset.act === 'mon') { mon = e.target.value; render(); }
   if (e.target.id === 'csv') { const f = e.target.files[0]; if (f) importCsv(f); }

@@ -64,8 +64,8 @@ const Inbox = {
   // Isto não é gasto nem ganho de verdade: some em dobro se entrar (fatura já tem cada compra, transferência própria, CDB)
   SKIP: { 'Credit card payment': 'pagamento de fatura (as compras do cartão já entram)', 'Same person transfer': 'transferência entre contas suas', 'Fixed income': 'aplicação ou resgate de CDB' },
   // Palavras que dizem a categoria (palavra inteira; as de 5+ letras também valem como começo: "supermercado"). Só o que é claro; o resto fica para você.
-  KW: { 'Saúde': 'interblu', 'Compras': 'mercadolivre aliexpress amazon shopee', 'Moradia': 'aluguel condominio iptu gas', 'Energia': 'luz energia', 'Telefone e internet': 'internet vivo claro tim', 'Assinaturas': 'spotify apple netflix youtube disney',
-    'Bem-estar': 'academia', 'Farmácia': 'anticoncepcional farmacia drogaria', 'Mercado': 'comida mercado supermercado sams cesta', 'Roupas': 'roupa roupas',
+  KW: { 'Saúde': 'interblu consulta dentista medico exame', 'Compras': 'mercadolivre aliexpress amazon shopee', 'Moradia': 'aluguel condominio iptu gas', 'Energia': 'luz energia', 'Telefone e internet': 'internet vivo claro tim', 'Assinaturas': 'spotify apple netflix youtube disney',
+    'Bem-estar': 'academia', 'Farmácia': 'anticoncepcional farmacia drogaria', 'Mercado': 'comida mercado supermercado sams cesta padaria feira acougue hortifruti', 'Transporte': 'uber taxi onibus metro', 'Restaurantes': 'restaurante lanche pizza almoco jantar cafe sorvete', 'Roupas': 'roupa roupas',
     'Combustível': 'combustivel gasolina posto', 'Impostos': 'inss darf imposto', 'Serviços': 'contabilidade', 'Carro': 'carro', 'Seguros': 'seguro', 'Delivery': 'ifood',
     'Presentes': 'presente', 'Investimento': 'guardar poupanca' },
   kw(desc) {
@@ -100,7 +100,7 @@ const Inbox = {
 
   parseDate(s) {
     const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s), d = m ? `${m[3]}-${m[2]}-${m[1]}` : s;
-    return /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d ? d : null;
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d ? d : null;
   },
   // CSV: data;descrição;valor (negativo = saída). Primeira linha pode ser cabeçalho.
   // shortcut: sem aspas com separador dentro e sem outros layouts; com vírgula como separador o valor precisa usar ponto decimal. Upgrade: OFX e PDF.
