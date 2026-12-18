@@ -198,7 +198,7 @@ const weekCard = () => { const w = Calc.week(S.tx, today), max = Math.max(...w.d
 const catCls = c => 'c' + (1 + [...(c || '?')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 5);
 const txRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="ico ${catCls(t.cat)}" aria-hidden="true">${esc((t.cat || t.desc || '?').trim().charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(t.desc)}</div><div class="mut">${t.date.slice(8)}/${t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}${payTxt(t) ? ' · ' + payTxt(t) : ''}${venc(t) ? ' · ' + venc(t) : ''}</div></div>
   <div style="text-align:right"><div class="${t.type === 'in' ? 'ok' : ''}">${t.type === 'in' ? '+' : '−'}${fmt(t.cents)}</div><span class="chip ${t.status}" data-act="tog" data-id="${t.id}">${t.status === 'pago' ? 'pago' : 'em aberto'}</span></div></div>`;
-const nextMons = () => Array.from({ length: 4 }, (_, i) => { const d = new Date(+today.slice(0, 4), +today.slice(5, 7) - 1 + i, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
+const nextMons = () => Array.from({ length: 7 }, (_, i) => { const d = new Date(+today.slice(0, 4), +today.slice(5, 7) - 1 + i, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
 const monSel = () => { const ms = [...new Set([...S.tx.map(t => t.date.slice(0, 7)), ...nextMons(), mon])].sort();
   return `<select class="mon" data-act="mon">${ms.map(m => `<option value="${m}" ${m === mon ? 'selected' : ''}>${monLabel(m)}</option>`).join('')}</select>`; };
 
