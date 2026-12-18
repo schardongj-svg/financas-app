@@ -31,7 +31,7 @@ async function startSync(session) {
   try {
     const mig = KEY + '.mig.' + user.id, hasLocal = S.tx.length || S.portfolios.length || S.fixed.length;
     if (!localStorage.getItem(mig)) {                       // primeiro acesso deste aparelho
-      if (await db.isEmptyRemote()) { S = DB.toUuids({ ...DB.empty(), price: null, ...S }); await db.load(); await db.push(S); }
+      if (await db.isEmptyRemote()) { S = DB.toUuids({ ...DB.empty(), price: null, ...S }); await db.load(); db.forceAll(); await db.push(S); S = { ...S, ...await db.load() }; }
       else {
         if (hasLocal) { exportBackup(); if (!confirm('Já existem dados na nuvem. Usar os da nuvem e descartar os deste aparelho? (um backup foi baixado)')) { await db.signOut(); user = null; booting = false; return render(); } }
         S = { ...S, ...await db.load() };

@@ -78,6 +78,10 @@ const DB = (() => {
       },
       signOut: async () => { await sb.auth.signOut(); userId = null; synced = null; },
 
+      // Esquece o "já enviado": o próximo envio só grava, não apaga nada. Para dados locais que podem estar atrasados.
+      // shortcut: exclusões feitas offline voltam; upgrade: fila de exclusões se isso incomodar.
+      forceAll: () => { synced = null; catSynced = new Set(); },
+
       // Carrega tudo do servidor e devolve no formato de S. Zera o "já enviado" para o que veio de lá.
       async load() {
         const [cr, ...rest] = await Promise.all(['categories', ...ORDER.map(k => T[k]), 'exclusion_rules'].map(selectAll));
