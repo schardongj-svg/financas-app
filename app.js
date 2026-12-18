@@ -18,7 +18,7 @@ async function obSync() {                          // Open Finance: a função n
     await flush();
     const { data, error } = await sbc.functions.invoke('pluggy-sync', { body: { days: 90 } });
     if (error) { let m = error.message; try { m = (await error.context.json()).erro || m; } catch { /* sem corpo */ } throw new Error(m); }
-    S = { ...S, ...await db.load() }; localStorage.setItem(KEY, JSON.stringify(S));
+    S = { ...S, ...await db.load(), bankInv: data.investimentos || [] }; localStorage.setItem(KEY, JSON.stringify(S)); // shortcut: investimentos dos bancos ficam só neste aparelho (leitura); refazem-se a cada busca
     obMsg = data.novos ? `${data.novos} novos lançamentos na Caixa de entrada (de ${data.lidos} lidos).` : `Nada novo (${data.lidos} lidos).`;
   } catch (e) { obMsg = 'Não deu: ' + e.message; }
   render();
@@ -206,6 +206,7 @@ function resumoPane() {
     <div class="bar" role="img" aria-label="${pct}% das receitas gasto"><i class="${des > rec ? 'over' : ''}" style="width:${pct}%"></i></div>
     <div class="grid" style="margin-top:16px"><div class="card"><div class="mut">Receitas</div><div class="big ok">${fmt(rec)}</div></div>
       <div class="card" data-act="hp" data-id="gastos"><div class="mut">Gastos · ${monLabel(mon).split('/')[0]}</div><div class="big">${fmt(des)}</div><div class="mut">${ncat} categoria${ncat === 1 ? '' : 's'}</div></div></div>
+    ${Inbox.pending(S).length || db ? `<div class="card" data-act="goto" data-id="inbox"><div class="row"><div><div>Caixa de entrada</div><div class="mut">${Inbox.pending(S).length ? Inbox.pending(S).length + ' para revisar' : 'nada para revisar'}</div></div><div class="mut" aria-hidden="true">›</div></div></div>` : ''}
     ${weekCard()}
     <div class="card"><div class="row"><div class="mut">Em aberto</div><div class="big warn">${fmt(ab)}</div></div></div>
     <h2>A pagar</h2><div class="card">${abertos.map(txRow).join('') || '<span class="mut">Nada em aberto 🎉</span>'}</div>`;
@@ -230,7 +231,15 @@ function invPane() {
     ${pts.length > 1 ? `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução do valor investido"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><polygon fill="url(#g)" points="0,${H} ${line} ${W},${H}"/><polyline fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${line}"/></svg>` : ''}
     <div class="row" style="margin-top:16px"><h2 style="margin:0">Seus títulos (${S.portfolios.length})</h2><button class="sec" data-act="price">${prc() ? 'BTC ' + fmt(prc()) : 'Cotação'} ↻</button></div>
     <div class="card">${S.portfolios.map((p, i) => `<div class="item" data-act="port" data-id="${p.id}"><div class="ico c1" aria-hidden="true">₿</div><div class="grow"><div>${esc(p.name)}</div><div class="mut">${btc(all[i].sats)} BTC</div></div><div>${prc() ? fmt(Calc.mark(all[i], prc()).value) : fmt(all[i].cost)}</div></div>${openP === p.id ? portView(p) : ''}`).join('') || '<span class="mut">Nenhuma carteira ainda.</span>'}</div>
-    <div class="btns"><button class="sec" data-act="addport">+ Carteira</button></div>`;
+    <div class="btns"><button class="sec" data-act="addport">+ Carteira</button></div>
+    ${bankInvCard()}`;
+}
+function bankInvCard() {
+  const l = (S.bankInv || []).filter(x => x.saldoCents > 0);          // cada aplicação resgatada vira um CDB com saldo 0: some da tela
+  if (!(S.bankInv || []).length) return db ? '<p class="mut">Investimentos dos bancos: toque em “Buscar do banco” na Caixa de entrada para trazer.</p>' : '';
+  const g = {}; l.forEach(x => { const k = x.nome.replace(/^(CDB|LCI|LCA|LC)\s*-\s*/i, '').replace(/\(BRASIL\)/i, '').replace(/\s+S\.A\..*$/i, '').replace(/^BANCO\s+/i, '').trim().toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()); (g[k] ||= { nome: k, tipo: x.tipo, saldo: 0, n: 0, venc: x.vencimento }).saldo += x.saldoCents; g[k].n++; if (x.vencimento < g[k].venc) g[k].venc = x.vencimento; });
+  const rows = Object.values(g).sort((a, b) => b.saldo - a.saldo), tot = rows.reduce((s, x) => s + x.saldo, 0);
+  return `<h2>Nos bancos (só leitura)</h2><div class="card"><div class="row"><div class="mut">Total aplicado</div><div class="big">${fmt(tot)}</div></div>${rows.map(x => `<div class="item"><div class="ico c3" aria-hidden="true">${esc(x.nome.charAt(0))}</div><div class="grow"><div>${esc(x.nome)}</div><div class="mut">${esc(x.tipo)} · ${x.n} aplicaç${x.n === 1 ? 'ão' : 'ões'}</div></div><div>${fmt(x.saldo)}</div></div>`).join('') || '<span class="mut">Nenhum saldo aplicado.</span>'}</div>`;
 }
 const V = {
   login() { return `<h1>Entrar</h1><div class="card"><p class="mut">Seus dados ficam na sua conta. Na primeira vez, toque em Criar conta (senha com 10 ou mais caracteres).</p>
@@ -239,7 +248,7 @@ const V = {
     <div class="btns"><button data-act="signin">Entrar</button><button class="sec" data-act="signup">Criar conta</button></div>
     ${login.msg ? `<p class="mut" role="status" style="margin-top:12px">${esc(login.msg)}</p>` : ''}</div>`; },
   inbox() { const p = Inbox.pending(S);
-    return `<div class="row"><h1>Caixa de entrada</h1><div class="btns" style="margin:0">${db ? '<button data-act="obsync">Buscar do banco</button>' : ''}${p.length ? '<button data-act="organize">Organizar sozinho</button>' : ''}<button class="sec" data-act="csv">Importar CSV</button></div></div>${obMsg ? `<p class="mut" role="status">${esc(obMsg)}</p>` : ''}<input type="file" id="csv" accept=".csv,text/csv,.txt" hidden>
+    return `<div class="row"><button class="sec" data-act="goto" data-id="home" aria-label="Voltar ao Início">‹ Início</button></div><div class="row"><h1>Caixa de entrada</h1><div class="btns" style="margin:0">${db ? '<button data-act="obsync">Buscar do banco</button>' : ''}${p.length ? '<button data-act="organize">Organizar sozinho</button>' : ''}<button class="sec" data-act="csv">Importar CSV</button></div></div>${obMsg ? `<p class="mut" role="status">${esc(obMsg)}</p>` : ''}<input type="file" id="csv" accept=".csv,text/csv,.txt" hidden>
       ${p.map(inboxCard).join('') || '<div class="card empty">Nada para revisar.<div><button class="sec" data-act="csv">Importar extrato (CSV)</button></div></div>'}
       <p class="mut">Nada entra nos números antes de você aprovar. O que você exclui aqui não volta.</p>`; },
   home() {
@@ -261,13 +270,12 @@ const V = {
     <input type="file" id="file" accept=".json" hidden>`; },
 };
 const IC = { home: '<path d="M4 11l8-7 8 7v9H4z"/>', tx: '<path d="M7 4h10v16l-2-1.5L12 20l-3-1.5L7 20z"/><path d="M10 9h4M10 13h4"/>', plan: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/>', inv: '<path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/>', inbox: '<path d="M4 13l2-7h12l2 7v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>', more: '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>' };
-const TABS = [['home', 'Início'], ['tx', 'Lançar'], ['inbox', 'Inbox'], ['plan', 'Planejar'], ['more', 'Mais']];
+const TABS = [['home', 'Início'], ['tx', 'Lançar'], ['plan', 'Planejar'], ['more', 'Mais']];
 function render() {
   if (booting || (db && !user)) { $('#tabs').innerHTML = ''; $('#view').innerHTML = booting ? '<p class="mut" role="status">Carregando…</p>' : V.login(); return; }
-  const n = Inbox.pending(S).length;
   $('#view').innerHTML = V[tab]() + ((tab === 'home' && hp !== 'inv') || tab === 'tx' ? '<button class="fab" data-act="new" aria-label="Novo lançamento">+</button>' : '')
     + (undo ? `<div class="toast" role="status"><span>${undo.label}</span><button class="sec" data-act="undo">Desfazer</button></div>` : '');
-  $('#tabs').innerHTML = TABS.map(t => `<a href="#" data-tab="${t[0]}" class="${t[0] === tab ? 'on' : ''}" ${t[0] === tab ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[t[0]]}</svg>${t[1]}${t[0] === 'inbox' && n ? `<span class="badge" aria-label="${n} pendentes">${n}</span>` : ''}</a>`).join('');
+  $('#tabs').innerHTML = TABS.map(t => `<a href="#" data-tab="${t[0]}" class="${t[0] === (tab === 'inbox' ? 'home' : tab) ? 'on' : ''}" ${t[0] === (tab === 'inbox' ? 'home' : tab) ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[t[0]]}</svg>${t[1]}</a>`).join('');
 }
 
 // ---------- eventos ----------
@@ -290,6 +298,7 @@ document.addEventListener('click', async e => {
       form('Organizar sozinho?', [{ p: `<b>${pl.approve.length}</b> serão aprovados com a categoria do banco.` }, { p: `<b>${pl.exclude.length}</b> serão excluídos, porque só duplicariam: ${Object.entries(por).map(([k, v]) => v + ' ' + esc(k)).join('; ') || 'nenhum'}. Excluídos não voltam.` },
         { p: `<b>${pl.review.length}</b> ficam para você (PIX e o que não reconheço). Depois de organizar, você tem 20 segundos para desfazer.` }],
         () => { const ids = Inbox.apply(S, pl); save(); offerUndo(ids, `${n} organizados`, 20000); }, [], 'Organizar'); },
+    goto: () => { tab = d.id; render(); scrollTo(0, 0); },
     obsync: obSync,
     hp: () => { hp = d.id; render(); },
     invest: () => { if (S.portfolios.length === 1) return opForm(S.portfolios[0]); if (!S.portfolios.length) return alert('Crie uma carteira primeiro (+ Carteira).');
