@@ -241,6 +241,7 @@ function instForm() {
 }
 
 // ---------- investimentos ----------
+delete S.px; delete S.pxAt;                                    // histórico do cartão removido: libera espaço do aparelho
 const prc = () => S.price || 0;
 // Cotação BTC/BRL: tenta a Binance e, se falhar ou vier lixo, a Coinbase. Nunca grava NaN.
 const PSRC = [['https://api.binance.com/api/v3/ticker/price?symbol=BTCBRL', j => j.price], ['https://api.coinbase.com/v2/prices/BTC-BRL/spot', j => j.data?.amount]];
@@ -362,7 +363,7 @@ function gastosPane() {
     <div class="bubbles" role="img" aria-label="Maiores categorias">${cats.slice(0, 5).map(([c, v]) => `<div class="${catCls(c)}" style="width:${Math.round(64 + v / (tot || 1) * 120)}px;height:${Math.round(64 + v / (tot || 1) * 120)}px"><span>${Math.round(v / (tot || 1) * 100)}%</span></div>`).join('')}</div>
     <div class="card">${cats.map(([c, v]) => `<div class="item"><div class="ico ${catCls(c)}" aria-hidden="true">${esc(c.charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(c)}</div><div class="mut">${Math.round(v / (tot || 1) * 100)}%</div><div class="bar thin ${catCls(c)}" aria-hidden="true"><i style="width:${Math.max(2, Math.round(v / (tot || 1) * 100))}%"></i></div></div><div>${fmt(v)}</div></div>`).join('') || '<span class="mut">Sem gastos neste mês.</span>'}</div>`;
 }
-let ip = '1A', pp = 'Tudo', pc = 'usd'; const GEO = {};
+let ip = '1A'; const GEO = {};
 const PER = [['1M', 30], ['3M', 91], ['6M', 182], ['1A', 365], ['Tudo', 0]], pct1 = x => (x * 100).toFixed(1).replace('.', ',') + '%';
 async function ensureHist(force) {                       // histórico diário do BTC em R$ (API pública da Binance); sem ele o gráfico mostra só o aportado
   if (!force && S.hist && Date.now() - Date.parse(S.histAt || 0) < 6 * 36e5) return;
@@ -399,30 +400,6 @@ document.addEventListener('pointermove', e => {
   const r = c.getBoundingClientRect(), i = Math.max(0, Math.min(G.n - 1, Math.round((e.clientX - r.left) / r.width * (G.n - 1)))), p = G.ser[i], l = $('#icr-' + k), rd = $('#iread-' + k);
   if (l) { l.setAttribute('x1', p.x); l.setAttribute('x2', p.x); l.setAttribute('opacity', '.5'); } if (rd) rd.innerHTML = G.read(p);
 });
-// Histórico de preços do BTC (diário e semanal, R$ e US$) só para o cartão "Preço do BTC"; fica neste aparelho. shortcut: a Binance dá no máx. 1000 velas por pedido (semanal cobre tudo; diário, ~2,7 anos).
-const KL = async (sym, iv) => { const r = await (await fetch(`https://api.binance.com/api/v3/klines?symbol=${sym}&interval=${iv}&limit=1000`, { signal: AbortSignal.timeout(15000) })).json();
-  return r.map(k => ({ date: new Date(k[0]).toISOString().slice(0, 10), c: Math.round(parseFloat(k[4]) * 100), h: Math.round(parseFloat(k[2]) * 100) })).filter(x => x.c > 0 && x.h > 0); };
-let pxBusy = false, pxTry = 0;
-async function ensurePx(force) {
-  if (pxBusy || (!force && S.px && Date.now() - Date.parse(S.pxAt || 0) < 6 * 36e5) || Date.now() - pxTry < 60e3) return;
-  pxBusy = true; pxTry = Date.now();
-  try { const [bd, bw, ud, uw] = await Promise.all([KL('BTCBRL', '1d'), KL('BTCBRL', '1w'), KL('BTCUSDT', '1d'), KL('BTCUSDT', '1w')]);
-    if ([bd, bw, ud, uw].every(a => a.length > 1)) { S.px = { brl: { d: bd, w: bw }, usd: { d: ud, w: uw } }; S.pxAt = new Date().toISOString(); localStorage.setItem(KEY, JSON.stringify(S)); } } catch { /* offline ou bloqueado: o cartão avisa */ }
-  pxBusy = false; if (tab === 'inv') render();
-}
-function pxCard(avg) {
-  const u = pc === 'usd', sym = u ? 'US$' : 'R$', set = S.px?.[u ? 'usd' : 'brl']; ensurePx();
-  const head = `<div class="row" style="margin-top:var(--s-4)"><h2 style="margin:0">Preço do BTC</h2><div class="pills" style="margin:0">${[['brl', 'R$'], ['usd', 'US$']].map(([k, l]) => `<button class="pill sm ${k === pc ? 'on' : ''}" data-act="pc" data-id="${k}" aria-pressed="${k === pc}">${l}</button>`).join('')}</div></div>`;
-  if (!set) return `${head}<div class="card"><p class="mut">${pxBusy ? 'Buscando o histórico de preços…' : 'Sem o histórico de preços (offline?). Tente de novo em instantes.'}</p>${pxBusy ? '' : '<button class="sec" data-act="pxretry">Tentar de novo</button>'}</div>`;
-  const days = PER.find(x => x[0] === pp)[1], from = days ? new Date(Date.now() - days * 864e5).toISOString().slice(0, 10) : null, arr = !days || days > 400 ? set.w : set.d, pts = from ? arr.filter(x => x.date >= from) : arr;
-  if (pts.length < 2) return `${head}<div class="card"><p class="mut">Poucos dados neste período.</p></div>`;
-  const top = pts.reduce((a, x) => (x.h > a.h ? x : a), pts[0]), ser = pts.map(x => ({ date: x.date, value: x.c, invested: avg })), noInv = u || !avg;
-  if (!u && prc()) ser[ser.length - 1].value = prc();
-  return `${head}<div class="card"><div class="pills" role="tablist">${PER.map(([k]) => `<button role="tab" aria-selected="${k === pp}" class="pill sm ${k === pp ? 'on' : ''}" data-act="pp" data-id="${k}">${k}</button>`).join('')}</div>
-    <div id="iread-px" class="mut iread"><b>Topo${pp === 'Tudo' ? ' histórico' : ' do período'}: ${money(top.h, sym)}</b> em ${top.date.split('-').reverse().join('/')}</div>
-    ${evoChart(ser, true, 'px', { sym, top: top.h, noInv, label: 'Preço do BTC', read: p => `<b>${p.date.split('-').reverse().join('/')}</b> · Preço <b class="lime">${money(p.value, sym)}</b>${p.invested && !noInv ? ' · Seu preço médio <b>' + fmt(p.invested) + '</b>' : ''}` })}
-    <div class="legend"><span><i class="lg v"></i>Preço</span>${noInv ? '' : '<span><i class="lg a"></i>Seu preço médio</span>'}<span><i class="lg t"></i>Topo</span></div></div>`;
-}
 function invPane() {
   ensureHist(); autoPrice();
   const all = S.portfolios.map(p => { try { return Calc.position(p.ops); } catch { return { cost: 0, sats: 0, avgCents: 0 }; } });
@@ -444,7 +421,6 @@ function invPane() {
       <div class="pills" role="tablist">${PER.map(([k]) => `<button role="tab" aria-selected="${k === ip}" class="pill sm ${k === ip ? 'on' : ''}" data-act="ip" data-id="${k}">${k}</button>`).join('')}</div>
       ${ser.length > 1 ? `<div id="iread-evo" class="mut iread"></div>${evoChart(ser, hasValue)}<div class="legend"><span><i class="lg v"></i>Valor do BTC</span><span><i class="lg a"></i>Aportado</span></div>
         ${hasValue ? '' : '<p class="mut">Sem o histórico de preços (offline?): mostrando só o aportado.</p>'}` : '<p class="mut">Registre compras de BTC para ver a evolução.</p>'}</div>
-    ${pxCard(avg)}
     <h2>Composição</h2><div class="card comp">${parts.length ? `<div class="donutw">${donut(parts)}<div class="dc"><div class="mut">Total</div><b>${fmt(total)}</b></div></div>
       <div class="grow">${parts.map(p => `<div class="lrow"><i class="dot ${p.c}"></i><div class="grow"><div>${esc(p.nome)}</div><div class="mut">${esc(p.sub)}</div></div><div style="text-align:right"><div>${fmt(p.v)}</div><div class="mut">${pct1(p.v / total)}</div></div></div>`).join('')}</div>` : '<span class="mut">Nada investido ainda.</span>'}</div>
     <div class="row" style="margin-top:16px"><h2 style="margin:0">Seus títulos (${S.portfolios.length})</h2></div>
@@ -564,7 +540,7 @@ document.addEventListener('click', async e => {
     addcat: () => form('Nova categoria', [{ k: 'n', label: 'Nome' }], v => { const n = v.n.trim(); if (!n) return false; if (catList().includes(n)) { alert('Essa categoria já existe.'); return false; } (S.cats ||= []).push(n); save(); }),
     obsync: () => bankSync(true),
     hp: () => { hp = d.id; render(); },
-    ip: () => { ip = d.id; render(); }, pp: () => { pp = d.id; render(); }, pc: () => { pc = d.id; render(); }, pxretry: () => { pxTry = 0; ensurePx(true); },
+    ip: () => { ip = d.id; render(); },
     editport: () => editPort(S.portfolios.find(x => x.id === d.id)),
     invest: () => { if (S.portfolios.length === 1) return opForm(S.portfolios[0]); if (!S.portfolios.length) return alert('Crie uma carteira primeiro (+ Carteira).');
       form('Investir em qual carteira?', [{ k: 'p', label: 'Carteira', options: S.portfolios.map(p => [p.id, p.name]), value: S.portfolios[0].id }], v => { const p = S.portfolios.find(x => x.id === v.p); setTimeout(() => opForm(p), 0); }); },
