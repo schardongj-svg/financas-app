@@ -64,7 +64,7 @@ const Inbox = {
   // Isto não é gasto nem ganho de verdade: some em dobro se entrar (fatura já tem cada compra, transferência própria, CDB)
   SKIP: { 'Credit card payment': 'pagamento de fatura (as compras do cartão já entram)', 'Same person transfer': 'transferência entre contas suas', 'Fixed income': 'aplicação ou resgate de CDB' },
   // Palavras que dizem a categoria (palavra inteira; as de 5+ letras também valem como começo: "supermercado"). Só o que é claro; o resto fica para você.
-  KW: { 'Compras': 'mercadolivre aliexpress amazon shopee', 'Moradia': 'aluguel condominio iptu gas', 'Energia': 'luz energia', 'Telefone e internet': 'internet vivo claro tim interblu', 'Assinaturas': 'spotify apple netflix youtube disney',
+  KW: { 'Saúde': 'interblu', 'Compras': 'mercadolivre aliexpress amazon shopee', 'Moradia': 'aluguel condominio iptu gas', 'Energia': 'luz energia', 'Telefone e internet': 'internet vivo claro tim', 'Assinaturas': 'spotify apple netflix youtube disney',
     'Bem-estar': 'academia', 'Farmácia': 'anticoncepcional farmacia drogaria', 'Mercado': 'comida mercado supermercado sams cesta', 'Roupas': 'roupa roupas',
     'Combustível': 'combustivel gasolina posto', 'Impostos': 'inss darf imposto', 'Serviços': 'contabilidade', 'Carro': 'carro', 'Seguros': 'seguro', 'Delivery': 'ifood',
     'Presentes': 'presente', 'Investimento': 'guardar poupanca' },
