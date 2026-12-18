@@ -1,0 +1,261 @@
+// shortcut: dados em localStorage (cabe de sobra; sem sync entre aparelhos), migrar para Supabase na fase 2.
+const KEY = 'financas.v1';
+let S = JSON.parse(localStorage.getItem(KEY) || 'null') || { tx: [], fixed: [], installments: [], portfolios: [], price: null };
+const save = () => { localStorage.setItem(KEY, JSON.stringify(S)); queuePush(); };
+// ---------- nuvem (Supabase). Sem config.js preenchido, tudo segue local. ----------
+let db = null, user = null, booting = false, syncMsg = '', pushT, chain = Promise.resolve(), login = { email: '', msg: '' };
+const dirty = v => v === undefined ? localStorage.getItem(KEY + '.dirty') : v ? localStorage.setItem(KEY + '.dirty', '1') : localStorage.removeItem(KEY + '.dirty');
+function queuePush() { if (!db || !user) return; dirty(true); syncMsg = 'a sincronizar…'; clearTimeout(pushT); pushT = setTimeout(flush, 800); }
+const flush = () => (chain = chain.then(async () => {
+  clearTimeout(pushT);
+  try { await db.push(S); dirty(false); syncMsg = 'sincronizado'; } catch (e) { syncMsg = 'sem conexão ou erro: tentando de novo'; pushT = setTimeout(flush, 30000); }
+  if (tab === 'more') render();
+}));
+function exportBackup() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = `financas-${today}.json`; a.click(); }
+async function startSync(session) {
+  user = session.user; booting = true; render();
+  try {
+    const mig = KEY + '.mig.' + user.id, hasLocal = S.tx.length || S.portfolios.length || S.fixed.length;
+    if (!localStorage.getItem(mig)) {                       // primeiro acesso deste aparelho
+      if (await db.isEmptyRemote()) { S = DB.toUuids({ ...DB.empty(), price: null, ...S }); await db.load(); await db.push(S); }
+      else {
+        if (hasLocal) { exportBackup(); if (!confirm('Já existem dados na nuvem. Usar os da nuvem e descartar os deste aparelho? (um backup foi baixado)')) { await db.signOut(); user = null; booting = false; return render(); } }
+        S = { ...S, ...await db.load() };
+      }
+      localStorage.setItem(mig, '1');
+    } else {
+      if (dirty()) { await db.load(); db.forceAll(); await db.push(S); dirty(false); } // alterações feitas offline: sobem sem apagar nada
+      S = { ...S, ...await db.load() };
+    }
+    syncMsg = 'sincronizado';
+  } catch (e) { syncMsg = 'offline: usando os dados deste aparelho'; }
+  localStorage.setItem(KEY, JSON.stringify(S)); booting = false; render();
+}
+addEventListener('online', () => dirty() && flush());
+const $ = s => document.querySelector(s);
+const uid = () => crypto.randomUUID();
+const fmt = c => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const sats = n => n.toLocaleString('pt-BR');
+const btc = n => (n / 1e8).toLocaleString('pt-BR', { minimumFractionDigits: 8, maximumFractionDigits: 8 });
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const parseBRL = Calc.parseBRL;
+const today = new Date().toISOString().slice(0, 10);
+let tab = 'home', mon = today.slice(0, 7), openP = null;
+const MES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+const monLabel = m => `${MES[+m.slice(5) - 1]}/${m.slice(0, 4)}`;
+const inMon = m => S.tx.filter(t => t.date.startsWith(m));
+const sum = (a, f) => a.reduce((s, t) => s + (f(t) ? t.cents : 0), 0);
+
+// ---------- formulário genérico (modal) ----------
+function form(title, fields, onSave, extra = []) {
+  const m = $('#modal');
+  m.innerHTML = `<form><h1>${title}</h1>${fields.map(f => `<label>${f.label}</label>` + (f.options
+    ? `<select name="${f.k}">${f.options.map(o => `<option value="${o[0]}" ${o[0] == f.value ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>`
+    : f.type === 'checkbox' ? `<input type="checkbox" name="${f.k}" ${f.value ? 'checked' : ''}>`
+    : `<input name="${f.k}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.ph ? `placeholder="${f.ph}"` : ''} ${f.type === 'date' || f.type === 'number' ? '' : 'inputmode="' + (f.mode || 'text') + '"'}>`)).join('')}
+    <div class="btns">${extra.map((e, i) => `<button type="button" class="${e.cls || 'sec'}" data-x="${i}">${e.label}</button>`).join('')}
+    <button type="button" class="sec" data-x="c">Cancelar</button><button>Salvar</button></div></form>`;
+  m.hidden = false;
+  const fm = m.querySelector('form');
+  const vals = () => Object.fromEntries(fields.map(f => [f.k, f.type === 'checkbox' ? fm[f.k].checked : fm[f.k].value]));
+  fm.onsubmit = e => { e.preventDefault(); if (onSave(vals()) !== false) close(); };
+  fm.onclick = e => { const x = e.target.dataset?.x; if (x === 'c') close(); else if (x != null) { extra[x].fn(vals()); close(); } };
+}
+const close = () => { $('#modal').hidden = true; render(); };
+
+// ---------- lançamentos ----------
+function txForm(t) {
+  const nw = !t;
+  t = t || { id: uid(), date: today, type: 'out', desc: '', cents: 0, status: 'pago', cat: '', src: 'manual' };
+  form(nw ? 'Novo lançamento' : 'Editar', [
+    { k: 'type', label: 'Tipo', options: [['out', 'Despesa'], ['in', 'Receita']], value: t.type },
+    { k: 'desc', label: 'Descrição', value: t.desc },
+    { k: 'val', label: 'Valor (R$)', value: t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00' },
+    { k: 'date', label: 'Data', type: 'date', value: t.date },
+    { k: 'cat', label: 'Categoria', value: t.cat },
+    { k: 'status', label: 'Status', options: [['pago', 'Pago'], ['aberto', 'Em aberto']], value: t.status }],
+    v => { const c = parseBRL(v.val); if (!v.desc.trim() || isNaN(c)) { alert('Informe descrição e valor.'); return false; }
+      Object.assign(t, { type: v.type, desc: v.desc.trim(), cents: c, date: v.date, cat: v.cat.trim(), status: v.status });
+      if (nw) S.tx.push(t); save(); },
+    nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { if (confirm('Excluir este lançamento?')) { S.tx = S.tx.filter(x => x.id !== t.id); Inbox.forget(S, t); save(); } } }]);
+}
+const txRow = t => `<div class="item row" data-act="tx" data-id="${t.id}"><div><div>${esc(t.desc)}</div><div class="mut">${t.date.slice(8)}/${t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}</div></div>
+  <div style="text-align:right"><div class="${t.type === 'in' ? 'ok' : ''}">${t.type === 'in' ? '+' : '−'}${fmt(t.cents)}</div><span class="chip ${t.status}" data-act="tog" data-id="${t.id}">${t.status === 'pago' ? 'pago' : 'em aberto'}</span></div></div>`;
+const monSel = () => { const ms = [...new Set([...S.tx.map(t => t.date.slice(0, 7)), mon])].sort();
+  return `<select class="mon" data-act="mon">${ms.map(m => `<option value="${m}" ${m === mon ? 'selected' : ''}>${monLabel(m)}</option>`).join('')}</select>`; };
+
+// ---------- fixos e parcelados ----------
+function genFixed() {
+  let n = 0;
+  for (const f of S.fixed) if (!S.tx.some(t => t.fixedId === f.id && t.date.startsWith(mon))) {
+    S.tx.push({ id: uid(), fixedId: f.id, date: `${mon}-${String(f.day || 1).padStart(2, '0')}`, type: 'out', desc: f.desc, cents: f.cents || 0, status: 'aberto', cat: f.cat || '', src: 'fixo' }); n++;
+  }
+  save(); alert(n ? `${n} lançamentos gerados em ${monLabel(mon)}. Os de valor variável ficaram com R$ 0,00 para você preencher.` : 'Todos os fixos já estão neste mês.'); render();
+}
+function fixedForm(f) {
+  const nw = !f; f = f || { id: uid(), desc: '', cents: null, day: 1, cat: '' };
+  form(nw ? 'Novo gasto fixo' : 'Editar fixo', [
+    { k: 'desc', label: 'Descrição', value: f.desc }, { k: 'val', label: 'Valor (R$) — vazio se variável', value: f.cents ? (f.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal' },
+    { k: 'day', label: 'Dia do vencimento', type: 'number', value: f.day }, { k: 'cat', label: 'Categoria', value: f.cat }],
+    v => { if (!v.desc.trim()) return false; const c = parseBRL(v.val);
+      Object.assign(f, { desc: v.desc.trim(), cents: isNaN(c) ? null : c, day: Math.min(28, Math.max(1, +v.day || 1)), cat: v.cat.trim() }); if (nw) S.fixed.push(f); save(); },
+    nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { S.fixed = S.fixed.filter(x => x.id !== f.id); save(); } }]);
+}
+function instForm() {
+  form('Compra parcelada', [{ k: 'desc', label: 'Descrição' }, { k: 'val', label: 'Valor total (R$)', mode: 'decimal' },
+    { k: 'n', label: 'Nº de parcelas', type: 'number', value: 3 }, { k: 'date', label: 'Data da 1ª parcela', type: 'date', value: today }, { k: 'cat', label: 'Categoria / cartão' }],
+    v => { const c = parseBRL(v.val), n = Math.round(+v.n); if (!v.desc.trim() || isNaN(c) || n < 1 || n > 120) { alert('Confira descrição, valor e parcelas (1 a 120).'); return false; }
+      const g = uid(); S.installments.push({ id: g, desc: v.desc.trim(), total: c, n });
+      for (const p of Calc.installments(c, n, v.date)) S.tx.push({ id: uid(), group: g, date: p.date, type: 'out', desc: `${v.desc.trim()} (${p.k}/${n})`, cents: p.cents, status: 'aberto', cat: v.cat.trim(), src: 'parcela' });
+      save(); });
+}
+
+// ---------- investimentos ----------
+const prc = () => S.price || 0;
+async function refreshPrice() {
+  try { const j = await (await fetch('https://api.binance.com/api/v3/ticker/price?symbol=BTCBRL')).json();
+    S.price = Math.round(parseFloat(j.price) * 100); S.priceAt = new Date().toISOString(); save(); render();
+  } catch { form('Cotação manual', [{ k: 'p', label: 'Preço do BTC (R$)', mode: 'decimal' }], v => { const c = parseBRL(v.p); if (isNaN(c)) return false; S.price = c; S.priceAt = new Date().toISOString(); save(); }); }
+}
+function opForm(p, o) {
+  const nw = !o; o = o || { id: uid(), date: today, type: 'buy', sats: 0, cents: 0, feeCents: 0, estimated: false, note: '' };
+  form(nw ? `Nova operação — ${esc(p.name)}` : 'Editar operação', [
+    { k: 'type', label: 'Tipo', options: [['buy', 'Compra'], ['sell', 'Venda']], value: o.type }, { k: 'date', label: 'Data', type: 'date', value: o.date },
+    { k: 'val', label: 'Valor em R$ (pago / recebido)', value: o.cents ? (o.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal' },
+    { k: 'sats', label: 'Quantidade em sats (deixe vazio para estimar)', value: o.sats || '', mode: 'numeric' },
+    { k: 'price', label: 'Cotação do dia R$/BTC (só para estimar)', mode: 'decimal' },
+    { k: 'fee', label: 'Taxa (R$)', value: o.feeCents ? (o.feeCents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal' }, { k: 'note', label: 'Observação', value: o.note }],
+    v => { const c = parseBRL(v.val); let s = Math.round(+String(v.sats).replace(/\D/g, '')), est = false;
+      if (isNaN(c)) { alert('Informe o valor em R$.'); return false; }
+      if (!s) { const pc = parseBRL(v.price); if (isNaN(pc)) { alert('Informe os sats ou a cotação para estimar.'); return false; } s = Calc.estimateSats(c, pc); est = true; }
+      const next = { ...o, type: v.type, date: v.date, cents: c, sats: s, feeCents: parseBRL(v.fee) || 0, estimated: est || (!nw && o.estimated && s === o.sats), note: v.note };
+      const ops = nw ? [...p.ops, next] : p.ops.map(x => x.id === o.id ? next : x);
+      try { Calc.position(ops); } catch (e) { alert(e.message); return false; }
+      p.ops = ops; save(); },
+    nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { p.ops = p.ops.filter(x => x.id !== o.id); save(); } }]);
+}
+function portView(p) {
+  let pos; try { pos = Calc.position(p.ops); } catch (e) { return `<div class="card bad">${esc(p.name)}: ${esc(e.message)}</div>`; }
+  const m = prc() ? Calc.mark(pos, prc()) : null, est = p.ops.some(o => o.estimated);
+  return `<div class="card"><div class="row" data-act="port" data-id="${p.id}"><div><b>${esc(p.name)}</b> ${est ? '<span class="chip est">estimado</span>' : ''}<div class="mut">${btc(pos.sats)} BTC</div></div>
+    ${m ? `<div style="text-align:right"><div class="big ${m.pnl < 0 ? 'bad' : 'ok'}">${m.pnl < 0 ? '−' : '+'}${fmt(Math.abs(m.pnl))}</div><div class="mut">${(m.pct * 100).toFixed(1).replace('.', ',')}%</div></div>` : ''}</div>
+    <div class="grid" style="margin-top:10px"><div><div class="mut">Preço médio</div>${fmt(pos.avgCents)}</div><div><div class="mut">Custo</div>${fmt(pos.cost)}</div>
+    <div><div class="mut">Valor atual</div>${m ? fmt(m.value) : '—'}</div><div><div class="mut">Realizado (vendas)</div>${fmt(pos.realized)}</div></div>
+    ${openP === p.id ? `<h2>Operações</h2>${[...p.ops].sort((a, b) => b.date.localeCompare(a.date)).map(o => `<div class="item row" data-act="op" data-p="${p.id}" data-id="${o.id}">
+      <div><div>${o.type === 'buy' ? 'Compra' : 'Venda'} ${o.estimated ? '<span class="chip est">estimado</span>' : ''}</div><div class="mut">${o.date.split('-').reverse().join('/')} · ${sats(o.sats)} sats${o.note ? ' · ' + esc(o.note) : ''}</div></div><div>${fmt(o.cents)}</div></div>`).join('')}
+      <div class="btns"><button data-act="addop" data-id="${p.id}">+ Operação</button></div>` : ''}</div>`;
+}
+
+async function authGo(fn) {
+  const email = $('#lemail').value.trim(), pw = $('#lpw').value; login.email = email;
+  if (!email || !pw) { login.msg = 'Informe e-mail e senha.'; return render(); }
+  if (fn === db.signUp && pw.length < 10) { login.msg = 'Use uma senha com 10 ou mais caracteres.'; return render(); }
+  try { await startSync(await fn(email, pw)); } catch (e) { login.msg = /invalid login/i.test(e.message) ? 'E-mail ou senha incorretos.' : e.message; render(); }
+}
+
+// ---------- caixa de entrada ----------
+let undo = null, undoTimer;
+const offerUndo = (id, label) => { undo = { id, label }; clearTimeout(undoTimer); undoTimer = setTimeout(() => { undo = null; render(); }, 6000); };
+const inboxCard = it => `<div class="card inbox"><div class="meta">${{ extrato: 'Extrato', openfinance: 'Banco', comprovante: 'Comprovante', manual: 'Manual' }[it.source] || esc(it.source)} · ${it.date.split('-').reverse().join('/')}</div>
+  <div class="row"><div>${esc(it.desc)}<div class="mut">${it.cat ? esc(it.cat) : 'sem categoria'}</div></div><div class="big ${it.type === 'in' ? 'ok' : ''}">${it.type === 'in' ? '+' : '−'}${fmt(it.cents)}</div></div>
+  <div class="acts"><button data-act="iok" data-id="${it.id}" aria-label="Aprovar ${esc(it.desc)} ${fmt(it.cents)}">Aprovar</button>
+  <button class="sec" data-act="ied" data-id="${it.id}" aria-label="Editar ${esc(it.desc)}">Editar</button>
+  <button class="sec" data-act="img" data-id="${it.id}" aria-label="Mesclar ${esc(it.desc)} com um lançamento existente">Mesclar</button>
+  <button class="del" data-act="iex" data-id="${it.id}" aria-label="Excluir ${esc(it.desc)} ${fmt(it.cents)}">Excluir</button></div></div>`;
+function inboxEdit(it) {
+  form('Editar e aprovar', [{ k: 'type', label: 'Tipo', options: [['out', 'Despesa'], ['in', 'Receita']], value: it.type }, { k: 'desc', label: 'Descrição', value: it.desc },
+    { k: 'val', label: 'Valor (R$)', value: (it.cents / 100).toFixed(2).replace('.', ','), mode: 'decimal' }, { k: 'date', label: 'Data', type: 'date', value: it.date }, { k: 'cat', label: 'Categoria', value: it.cat || '' }],
+    v => { const c = parseBRL(v.val); if (!v.desc.trim() || isNaN(c) || c < 0) { alert('Informe descrição e valor.'); return false; }
+      Inbox.approve(S, it.id, { type: v.type, desc: v.desc, cents: c, date: v.date, cat: v.cat.trim() }); save(); offerUndo(it.id, 'Aprovado'); });
+}
+function inboxMerge(it) {
+  const c = Inbox.candidates(S, it); if (!c.length) return alert('Nenhum lançamento parecido (mesmo valor e tipo, até 7 dias de diferença).');
+  form('Mesclar com qual lançamento?', [{ k: 't', label: 'Lançamento existente', options: c.map(t => [t.id, `${t.date.slice(8)}/${t.date.slice(5, 7)} · ${t.desc}`]) }],
+    v => { Inbox.merge(S, it.id, v.t); save(); offerUndo(it.id, 'Mesclado'); });
+}
+async function importCsv(file) {
+  const { rows, bad } = Inbox.parseCsv(await file.text());
+  if (!rows.length) return alert('Nenhuma linha válida. Use: data;descrição;valor (ex.: 17/12/2026;Padaria;-24,50).');
+  const r = Inbox.importRows(S, rows, 'extrato'); save(); tab = 'inbox'; render();
+  alert(`${r.novo} novos na caixa de entrada · ${r.duplicado} já conhecidos · ${r.excluido} excluídos antes (não voltam)${bad ? ` · ${bad} linhas ignoradas` : ''}.`);
+}
+
+// ---------- telas ----------
+const V = {
+  login() { return `<h1>Entrar</h1><div class="card"><p class="mut">Seus dados ficam na sua conta. Na primeira vez, toque em Criar conta (senha com 10 ou mais caracteres).</p>
+    <label for="lemail">E-mail</label><input id="lemail" type="email" autocomplete="email" value="${esc(login.email)}">
+    <label for="lpw">Senha</label><input id="lpw" type="password" autocomplete="current-password">
+    <div class="btns"><button data-act="signin">Entrar</button><button class="sec" data-act="signup">Criar conta</button></div>
+    ${login.msg ? `<p class="mut" role="status" style="margin-top:12px">${esc(login.msg)}</p>` : ''}</div>`; },
+  inbox() { const p = Inbox.pending(S);
+    return `<div class="row"><h1>Caixa de entrada</h1><button class="sec" data-act="csv">Importar CSV</button></div><input type="file" id="csv" accept=".csv,text/csv,.txt" hidden>
+      ${p.map(inboxCard).join('') || '<div class="card empty">Nada para revisar.<div><button class="sec" data-act="csv">Importar extrato (CSV)</button></div></div>'}
+      <p class="mut">Nada entra nos números antes de você aprovar. O que você exclui aqui não volta.</p>`; },
+  home() {
+    const t = inMon(mon), rec = sum(t, x => x.type === 'in'), des = sum(t, x => x.type === 'out'), ab = sum(t, x => x.type === 'out' && x.status === 'aberto');
+    const abertos = t.filter(x => x.type === 'out' && x.status === 'aberto').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 8);
+    return `<div class="row"><h1>Início</h1>${monSel()}</div><div class="grid"><div class="card"><div class="mut">Receitas</div><div class="big ok">${fmt(rec)}</div></div><div class="card"><div class="mut">Despesas</div><div class="big">${fmt(des)}</div></div>
+      <div class="card"><div class="mut">Sobra</div><div class="big ${rec - des < 0 ? 'bad' : 'ok'}">${fmt(rec - des)}</div></div><div class="card"><div class="mut">Em aberto</div><div class="big warn">${fmt(ab)}</div></div></div>
+      <h2>A pagar</h2><div class="card">${abertos.map(txRow).join('') || '<span class="mut">Nada em aberto 🎉</span>'}</div>`;
+  },
+  tx() { const t = inMon(mon).sort((a, b) => b.date.localeCompare(a.date) || a.desc.localeCompare(b.desc));
+    return `<div class="row"><h1>Lançamentos</h1>${monSel()}</div><div class="card">${t.map(txRow).join('') || '<span class="mut">Sem lançamentos neste mês.</span>'}</div>`; },
+  plan() {
+    const gs = S.installments.map(g => { const p = S.tx.filter(x => x.group === g.id), rest = sum(p, x => x.status === 'aberto'); return `<div class="item row"><div>${esc(g.desc)}<div class="mut">${g.n}x · total ${fmt(g.total)}</div></div><div class="warn">${fmt(rest)} a pagar</div></div>`; }).join('');
+    return `<h1>Fixos e parcelados</h1><div class="row"><h2>Gastos fixos (${S.fixed.length})</h2><button class="sec" data-act="genfixed">Gerar ${monLabel(mon)}</button></div>
+      <div class="card">${S.fixed.map(f => `<div class="item row" data-act="fixed" data-id="${f.id}"><div>${esc(f.desc)}<div class="mut">dia ${f.day}</div></div><div>${f.cents ? fmt(f.cents) : '<span class="mut">variável</span>'}</div></div>`).join('') || '<span class="mut">Nenhum fixo.</span>'}
+      <div class="btns"><button data-act="addfixed">+ Fixo</button></div></div>
+      <h2>Compras parceladas</h2><div class="card">${gs || '<span class="mut">Nenhuma.</span>'}<div class="btns"><button data-act="addinst">+ Parcelada</button></div></div>`;
+  },
+  inv() { const all = S.portfolios.map(p => { try { return Calc.position(p.ops); } catch { return { cost: 0, sats: 0 }; } });
+    const cost = all.reduce((s, x) => s + x.cost, 0), sat = all.reduce((s, x) => s + x.sats, 0), m = prc() ? Calc.mark({ sats: sat, cost }, prc()) : null;
+    return `<div class="row"><h1>Investimentos</h1><button class="sec" data-act="price">${prc() ? 'BTC ' + fmt(prc()) : 'Cotação'} ↻</button></div>
+      ${m ? `<div class="card"><div class="mut">Total (todas as carteiras)</div><div class="big ${m.pnl < 0 ? 'bad' : 'ok'}">${m.pnl < 0 ? '−' : '+'}${fmt(Math.abs(m.pnl))}</div><div class="mut">custo ${fmt(cost)} → valor ${fmt(m.value)}</div></div>` : '<div class="card mut">Toque em ↻ para buscar a cotação do BTC.</div>'}
+      ${S.portfolios.map(portView).join('')}<div class="btns"><button class="sec" data-act="addport">+ Carteira</button></div>`; },
+  more() { return `<h1>Mais</h1><div class="card"><div class="btns" style="flex-direction:column"><button data-act="seed">Carregar dados iniciais (seed.json)</button><button class="sec" data-act="export">Exportar backup</button>
+    <button class="sec" data-act="import">Restaurar backup</button><button class="del" data-act="reset">Apagar tudo</button></div><p class="mut" style="margin-top:10px">${S.tx.length} lançamentos · ${db ? `conta ${esc(user?.email || '')} · ${esc(syncMsg)}` : 'dados só neste aparelho. Faça backup de vez em quando.'}</p>${db ? '<div class="btns"><button class="sec" data-act="logout">Sair</button></div>' : ''}</div>
+    <input type="file" id="file" accept=".json" hidden>`; },
+};
+const TABS = [['home', '🏠', 'Início'], ['tx', '🧾', 'Lançar'], ['plan', '📅', 'Planejar'], ['inv', '📈', 'Invest.'], ['inbox', '📥', 'Inbox'], ['more', '⚙️', 'Mais']];
+function render() {
+  if (booting || (db && !user)) { $('#tabs').innerHTML = ''; $('#view').innerHTML = booting ? '<p class="mut" role="status">Carregando…</p>' : V.login(); return; }
+  const n = Inbox.pending(S).length;
+  $('#view').innerHTML = V[tab]() + (tab === 'home' || tab === 'tx' ? '<button class="fab" data-act="new" aria-label="Novo lançamento">+</button>' : '')
+    + (undo ? `<div class="toast" role="status"><span>${undo.label}</span><button class="sec" data-act="undo">Desfazer</button></div>` : '');
+  $('#tabs').innerHTML = TABS.map(t => `<a href="#" data-tab="${t[0]}" class="${t[0] === tab ? 'on' : ''}" ${t[0] === tab ? 'aria-current="page"' : ''}><b>${t[1]}</b>${t[2]}${t[0] === 'inbox' && n ? `<span class="badge" aria-label="${n} pendentes">${n}</span>` : ''}</a>`).join('');
+}
+
+// ---------- eventos ----------
+document.addEventListener('click', async e => {
+  const tb = e.target.closest('[data-tab]'); if (tb) { e.preventDefault(); tab = tb.dataset.tab; return render(); }
+  const el = e.target.closest('[data-act]'); if (!el) return; const d = el.dataset;
+  if (d.act === 'tog') { e.stopPropagation(); const t = S.tx.find(x => x.id === d.id); t.status = t.status === 'pago' ? 'aberto' : 'pago'; save(); return render(); }
+  const A = {
+    signin: () => authGo(db.signIn), signup: () => authGo(db.signUp),
+    logout: async () => { await flush(); if (dirty() && !confirm('Há alterações que não subiram para a nuvem. Sair mesmo assim e perdê-las?')) return;
+      await db.signOut(); user = null; S = DB.toUuids({ ...DB.empty(), price: null }); localStorage.removeItem(KEY); dirty(false); render(); },
+    iok: () => { Inbox.approve(S, d.id); save(); offerUndo(d.id, 'Aprovado'); render(); },
+    iex: () => { Inbox.exclude(S, d.id); save(); offerUndo(d.id, 'Excluído (não volta)'); render(); },
+    ied: () => inboxEdit(Inbox.get(S, d.id)), img: () => inboxMerge(Inbox.get(S, d.id)),
+    undo: () => { Inbox.undo(S, undo.id); undo = null; save(); render(); }, csv: () => $('#csv').click(),
+    new: () => txForm(), tx: () => txForm(S.tx.find(x => x.id === d.id)), genfixed: genFixed, addfixed: () => fixedForm(), fixed: () => fixedForm(S.fixed.find(x => x.id === d.id)),
+    addinst: instForm, price: refreshPrice, port: () => { openP = openP === d.id ? null : d.id; render(); }, addop: () => opForm(S.portfolios.find(x => x.id === d.id)),
+    op: () => { const p = S.portfolios.find(x => x.id === d.p); opForm(p, p.ops.find(x => x.id === d.id)); },
+    addport: () => form('Nova carteira', [{ k: 'n', label: 'Nome' }], v => { if (!v.n.trim()) return false; S.portfolios.push({ id: uid(), name: v.n.trim(), ops: [] }); save(); }),
+    export: exportBackup,
+    import: () => $('#file').click(),
+    reset: () => { if (confirm(db ? 'Apagar TODOS os dados, inclusive na nuvem?' : 'Apagar TODOS os dados deste aparelho?')) { S = { tx: [], fixed: [], installments: [], portfolios: [], price: null }; save(); render(); } },
+    seed: async () => { if (S.tx.length && !confirm('Isso substitui os dados atuais. Continuar?')) return;
+      try { const j = await (await fetch('seed.json')).json(); S = DB.toUuids({ ...DB.empty(), ...S, ...j }); save(); mon = '2026-12'; render(); } catch { alert('seed.json não encontrado. Use "Restaurar backup".'); } },
+  };
+  if (d.act !== 'mon') A[d.act]?.();
+});
+document.addEventListener('change', e => {
+  if (e.target.dataset.act === 'mon') { mon = e.target.value; render(); }
+  if (e.target.id === 'csv') { const f = e.target.files[0]; if (f) importCsv(f); }
+  if (e.target.id === 'file') { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { const j = JSON.parse(t); if (!Array.isArray(j.tx)) throw 0; S = DB.toUuids({ ...DB.empty(), price: null, ...j }); save(); render(); } catch { alert('Arquivo inválido.'); } }); }
+});
+if (typeof CONFIG !== 'undefined' && CONFIG.url) { db = DB.create(supabase.createClient(CONFIG.url, CONFIG.anonKey)); booting = true; }
+render();
+if (db) db.session().then(s => s ? startSync(s) : (booting = false, render())).catch(() => { booting = false; render(); });
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
