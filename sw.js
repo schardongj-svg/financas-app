@@ -1,4 +1,4 @@
-const V='fin-v34',F=['./','index.html','app.js','calc.js','inbox.js','assistant.js','db.js','config.js','vendor/supabase.js','tokens.css','style.css','manifest.json','icon.svg'];
+const V='fin-v35',F=['./','index.html','app.js','calc.js','inbox.js','assistant.js','db.js','config.js','vendor/supabase.js','tokens.css','style.css','manifest.json','icon.svg'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(F))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x))))));
 // rede primeiro (dados/cotação e atualizações); cache só como fallback offline

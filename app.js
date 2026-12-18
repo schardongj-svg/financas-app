@@ -136,7 +136,9 @@ function txForm(t, preset) {
       if (nw && part > 0 && part < c) { t.got = part; t.status = 'aberto'; } else if (nw && part >= c && c > 0) t.status = 'pago';   // só uma parte: a linha fica cheia, com o que já entrou
       else if (t.status === 'pago') delete t.got;
       if (nw) S.tx.push(t); if (v.fixo && !t.fixedId) makeFixed(t); save(); },
-    nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { if (confirm('Excluir este lançamento?')) { S.tx = S.tx.filter(x => x.id !== t.id); Inbox.forget(S, t); save(); } } }]);
+    nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { const i = S.tx.findIndex(x => x.id === t.id), was = !!t.key && (S.exclusions || []).includes(t.key);   // sem confirm(): o celular pode bloquear a janelinha; exclui e deixa Desfazer
+      S.tx.splice(i, 1); Inbox.forget(S, t); save(); offerUndo(null, 'Lançamento excluído', 15000);
+      undo.fn = () => { S.tx.splice(Math.min(i, S.tx.length), 0, t); if (t.key && !was) S.exclusions = S.exclusions.filter(k => k !== t.key); }; } }]);
 }
 // ---------- assistente: frase ou voz -> lançamentos (sempre confirma antes de gravar) ----------
 let iaNote = '', iaBusy = false;
