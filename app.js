@@ -129,18 +129,37 @@ const weekCard = () => { const w = Calc.week(S.tx, today), max = Math.max(...w.d
   return `<div class="card"><div class="mut">Gastos essa semana</div><div class="row"><div class="big">${fmt(w.total)}</div>${d === null ? '' : `<div class="delta ${d > 0 ? 'bad' : ''}">${d > 0 ? '↑' : '↓'} ${Math.abs(d)}% vs. semana passada</div>`}</div>
   <div class="wk" role="img" aria-label="Gastos por dia: ${w.days.map((c, i) => ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'][i] + ' ' + fmt(c)).join(', ')}">${w.days.map((c, i) => `<div class="${i === w.todayIdx ? 'hoje' : ''}"><i style="height:${c ? Math.max(6, Math.round(c / max * 100)) : 0}%"${c ? '' : ' class="zero"'}></i><span>${['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][i]}</span></div>`).join('')}</div></div>`; };
 const catCls = c => 'c' + (1 + [...(c || '?')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 5);
-const txRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="ico ${catCls(t.cat)}" aria-hidden="true">${esc((t.cat || t.desc || '?').trim().charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(t.desc)}</div><div class="mut">${t.date.slice(8)}/${t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}${payTxt(t) ? ' · ' + payTxt(t) : ''}</div></div>
+const txRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="ico ${catCls(t.cat)}" aria-hidden="true">${esc((t.cat || t.desc || '?').trim().charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(t.desc)}</div><div class="mut">${t.date.slice(8)}/${t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}${payTxt(t) ? ' · ' + payTxt(t) : ''}${venc(t) ? ' · ' + venc(t) : ''}</div></div>
   <div style="text-align:right"><div class="${t.type === 'in' ? 'ok' : ''}">${t.type === 'in' ? '+' : '−'}${fmt(t.cents)}</div><span class="chip ${t.status}" data-act="tog" data-id="${t.id}">${t.status === 'pago' ? 'pago' : 'em aberto'}</span></div></div>`;
-const monSel = () => { const ms = [...new Set([...S.tx.map(t => t.date.slice(0, 7)), mon])].sort();
+const nextMons = () => Array.from({ length: 4 }, (_, i) => { const d = new Date(+today.slice(0, 4), +today.slice(5, 7) - 1 + i, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
+const monSel = () => { const ms = [...new Set([...S.tx.map(t => t.date.slice(0, 7)), ...nextMons(), mon])].sort();
   return `<select class="mon" data-act="mon">${ms.map(m => `<option value="${m}" ${m === mon ? 'selected' : ''}>${monLabel(m)}</option>`).join('')}</select>`; };
 
 // ---------- fixos e parcelados ----------
-function genFixed() {
+// Fixo do mês: o valor vem do padrão; se o fixo é variável, usa o último valor conhecido como estimativa (você ajusta só naquele mês).
+function addFixed(m) {
   let n = 0;
-  for (const f of S.fixed) if (!S.tx.some(t => t.fixedId === f.id && t.date.startsWith(mon))) {
-    S.tx.push({ id: uid(), fixedId: f.id, date: `${mon}-${String(f.day || 1).padStart(2, '0')}`, type: 'out', desc: f.desc, cents: f.cents || 0, status: 'aberto', cat: f.cat || '', src: 'fixo' }); n++;
+  for (const f of S.fixed) if (!S.tx.some(t => t.fixedId === f.id && t.date.startsWith(m))) {
+    const last = [...S.tx].filter(t => t.fixedId === f.id && t.cents).sort((x, y) => y.date.localeCompare(x.date))[0]?.cents, d = `${m}-${String(f.day || 1).padStart(2, '0')}`;
+    S.tx.push({ id: uid(), fixedId: f.id, date: d, due: d, type: 'out', desc: f.desc, cents: f.cents ?? last ?? 0, status: 'aberto', cat: f.cat || '', src: 'fixo' }); n++;
   }
-  save(); alert(n ? `${n} lançamentos gerados em ${monLabel(mon)}. Os de valor variável ficaram com R$ 0,00 para você preencher.` : 'Todos os fixos já estão neste mês.'); render();
+  return n;
+}
+// Abre o mês de hoje em diante já com os fixos. Só quando o mês ainda não tem nenhum: apagar um fixo do mês não o traz de volta.
+const ensureFixed = () => { if (mon >= today.slice(0, 7) && S.fixed.length && !S.tx.some(t => t.src === 'fixo' && t.date.startsWith(mon)) && addFixed(mon)) save(); };
+function genFixed() {
+  const n = addFixed(mon); save();
+  alert(n ? `${n} fixo${n === 1 ? '' : 's'} gerado${n === 1 ? '' : 's'} em ${monLabel(mon)}. Toque na linha para ajustar o valor só deste mês.` : 'Todos os fixos já estão neste mês.'); render();
+}
+function fixoForm(t) {                                         // toque num fixo: valor só deste mês (e, se quiser, dos próximos)
+  const f = S.fixed.find(x => x.id === t.fixedId), padrao = f ? (f.cents ? fmt(f.cents) : 'variável') : '—';
+  const apply = v => { const c = v.val.trim() ? parseBRL(v.val) : t.cents; if (isNaN(c) || c < 0) return false; t.cents = c; delete t.got;
+    if (v.rem && f) { f.cents = c; S.tx.forEach(x => { if (x.fixedId === f.id && x.date > t.date && x.status === 'aberto') x.cents = c; }); } return true; };
+  form(esc(t.desc), [{ p: `${monLabel(t.date.slice(0, 7))} · valor padrão: ${padrao}${t.cents ? '' : '<br><b>Informe o valor deste mês.</b>'}` },
+    { k: 'val', label: 'Valor deste mês (R$)', value: t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00' },
+    { k: 'rem', label: 'Usar este valor como padrão dos próximos meses', type: 'checkbox', value: false }],
+    v => { if (!apply(v)) { alert('Informe um valor válido.'); return false; } save(); },
+    [{ label: t.status === 'pago' ? 'Reabrir' : 'Paguei', fn: v => { if (t.status === 'pago') t.status = 'aberto'; else if (apply(v)) t.status = 'pago'; save(); } }, { label: 'Mais opções', fn: () => setTimeout(() => txForm(t), 0) }]);
 }
 function fixedForm(f) {
   const nw = !f; f = f || { id: uid(), desc: '', cents: null, day: 1, cat: '' };
@@ -233,7 +252,7 @@ async function importCsv(file) {
 // ---------- telas ----------
 let hp = 'resumo';
 const planMon = m => inMon(m).filter(x => x.src !== 'openfinance');   // v1: o banco fica de fora dos totais (só consulta)
-const sheetRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="grow"><div>${esc(t.desc)}</div><div class="mut">${t.due ? `<span class="${atraso(t) ? 'bad' : ''}">${atraso(t) ? 'venceu' : 'vence'} ${t.due.slice(8)}/${t.due.slice(5, 7)}</span>` : t.date.slice(8) + '/' + t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}${payTxt(t) ? ' · ' + payTxt(t) : ''}${venc(t) ? ' · ' + venc(t) : ''}</div></div>
+const sheetRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="grow"><div>${esc(t.desc)}${t.fixedId && !t.cents ? ' <span class="warn">· informe o valor</span>' : ''}</div><div class="mut">${t.due ? `<span class="${atraso(t) ? 'bad' : ''}">${atraso(t) ? 'venceu' : 'vence'} ${t.due.slice(8)}/${t.due.slice(5, 7)}</span>` : t.date.slice(8) + '/' + t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}${payTxt(t) ? ' · ' + payTxt(t) : ''}</div></div>
   <div style="text-align:right"><div>${fmt(t.cents)}</div>${t.status === 'aberto' && t.got ? `<div class="mut">${t.type === 'in' ? 'recebido' : 'pago'} ${fmt(t.got)}</div>` : ''}<span class="chip ${t.status}" data-act="tog" data-id="${t.id}">${t.status === 'pago' ? (t.type === 'in' ? 'recebido' : 'pago') : t.got ? 'falta ' + fmt(t.cents - t.got) : t.type === 'in' ? 'a receber' : 'em aberto'}</span></div></div>`;
 function gotForm(t) {                                         // toque numa linha em aberto: quanto já entrou/saiu (total até agora)
   const inn = t.type === 'in', got = t.got || 0;
@@ -244,8 +263,9 @@ function gotForm(t) {                                         // toque numa linh
     [{ label: inn ? 'Recebi tudo' : 'Paguei tudo', fn: () => { t.status = 'pago'; delete t.got; save(); } }, { label: 'Editar lançamento', fn: () => setTimeout(() => txForm(t), 0) }]);
 }
 function resumoPane() {
+  ensureFixed();
   const t = planMon(mon).sort((a, b) => (a.status === b.status ? 0 : a.status === 'aberto' ? -1 : 1) || (a.due || a.date).localeCompare(b.due || b.date) || a.desc.localeCompare(b.desc)), m = Calc.month(t);
-  const ins = t.filter(x => x.type === 'in'), outs = t.filter(x => x.type === 'out' && !Calc.isSave(x)), sv = t.filter(x => x.type === 'out' && Calc.isSave(x));
+  const ins = t.filter(x => x.type === 'in'), outs = t.filter(x => x.type === 'out' && !Calc.isSave(x)), fxs = outs.filter(x => x.fixedId), outros = outs.filter(x => !x.fixedId), sv = t.filter(x => x.type === 'out' && Calc.isSave(x));
   const bank = inMon(mon).filter(x => x.src === 'openfinance' && x.type === 'out'), pct = m.outTot ? Math.round(m.outPaid / m.outTot * 100) : 0, list = (r, e) => r.map(sheetRow).join('') || `<span class="mut">${e}</span>`;
   return `<div class="mut">Sobra prevista · ${monLabel(mon).split('/')[0]}</div><div class="hero ${m.sobra < 0 ? 'bad' : ''}">${fmt(m.sobra)}</div>
     <div class="delta ${m.sobraReal < 0 ? 'bad' : ''}">Até agora: ${fmt(m.sobraReal)} (recebido − pago${m.savePaid ? ' − guardado' : ''})</div>
@@ -253,7 +273,7 @@ function resumoPane() {
       <div class="card"><div class="mut">Despesas</div><div class="big">${fmt(m.outTot)}</div><div class="mut">pago ${fmt(m.outPaid)}</div>${m.outOpen ? `<div class="warn">falta ${fmt(m.outOpen)}</div>` : ''}</div></div>
     ${m.outTot ? `<div class="bar" role="img" aria-label="${pct}% das despesas pagas"><i style="width:${pct}%"></i></div><div class="mut">${pct}% das despesas pagas</div>` : ''}
     <div class="row" style="margin-top:16px"><h2 style="margin:0">Ganhos</h2><button class="sec" data-act="newin">+ Ganho</button></div><div class="card">${list(ins, 'Nenhum ganho lançado.')}</div>
-    <div class="row" style="margin-top:16px"><h2 style="margin:0">Despesas</h2><button class="sec" data-act="newout">+ Despesa</button></div><div class="card">${list(outs, 'Nenhuma despesa lançada.')}</div>
+    <div class="row" style="margin-top:16px"><h2 style="margin:0">Despesas</h2><button class="sec" data-act="newout">+ Despesa</button></div><div class="card">${fxs.length ? `<div class="mut">Fixos do mês</div>${list(fxs, '')}${outros.length ? '<div class="mut" style="margin-top:12px">Outras despesas</div>' : ''}` : ''}${list(outros, fxs.length ? '' : 'Nenhuma despesa lançada.')}</div>
     ${sv.length ? `<h2>Guardar (vai para investimentos)</h2><div class="card">${list(sv, '')}<div class="row" style="padding-top:12px"><span class="mut">Total</span><b>${fmt(m.saveTot)}</b></div></div>` : ''}
     ${Inbox.pending(S).length || db ? `<div class="card" data-act="goto" data-id="inbox"><div class="row"><div><div>Caixa de entrada</div><div class="mut">${Inbox.pending(S).length ? Inbox.pending(S).length + ' para revisar' : 'nada para revisar'}</div></div><div class="mut" aria-hidden="true">›</div></div></div>` : ''}
     ${bank.length ? `<div class="card"><div class="mut">No banco neste mês (só consulta)</div><div class="big">${fmt(sum(bank, () => true))}</div><div class="mut">${bank.length} saídas · não entram nos totais acima</div></div>` : ''}
@@ -389,7 +409,7 @@ document.addEventListener('click', async e => {
       const by = {}; l.forEach(x => by[x.cat] = (by[x.cat] || 0) + 1);
       form('Categorizar sozinho', [{ p: `${l.length} despesas vão ganhar categoria:<br>${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([c, n]) => `<b>${esc(c)}</b> ${n}`).join(' · ')}` }, { p: 'Só entram regras claras e o que você já categorizou antes. Dá para desfazer logo depois.' }],
         () => { Inbox.applyCats(S, l); save(); offerUndo(null, `${l.length} categorizadas`, 20000); undo.fn = () => l.forEach(x => { const t = S.tx.find(y => y.id === x.id); if (t) t.cat = ''; }); }, [], 'Categorizar'); }, csv: () => $('#csv').click(),
-    new: () => txForm(), tx: () => { const t = S.tx.find(x => x.id === d.id); (t.status === 'aberto' ? gotForm : txForm)(t); }, genfixed: genFixed, addfixed: () => fixedForm(), fixed: () => fixedForm(S.fixed.find(x => x.id === d.id)),
+    new: () => txForm(), tx: () => { const t = S.tx.find(x => x.id === d.id); (t.fixedId ? fixoForm : t.status === 'aberto' ? gotForm : txForm)(t); }, genfixed: genFixed, addfixed: () => fixedForm(), fixed: () => fixedForm(S.fixed.find(x => x.id === d.id)),
     organize: () => { const pl = Inbox.plan(S), n = pl.exclude.length + pl.approve.length;
       if (!n) return form('Organizar sozinho', [{ p: 'Nada para organizar sozinho. O resto precisa da sua decisão.' }], () => {}, [], 'OK');
       const por = {}; pl.exclude.forEach(x => por[x.why] = (por[x.why] || 0) + 1);
