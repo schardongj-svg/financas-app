@@ -58,17 +58,17 @@ const inMon = m => S.tx.filter(t => t.date.startsWith(m));
 const sum = (a, f) => a.reduce((s, t) => s + (f(t) ? t.cents : 0), 0);
 
 // ---------- formulário genérico (modal) ----------
-function form(title, fields, onSave, extra = []) {
+function form(title, fields, onSave, extra = [], ok = 'Salvar') {
   const m = $('#modal');
-  m.innerHTML = `<form><h1>${title}</h1>${fields.map(f => `<label>${f.label}</label>` + (f.options
+  m.innerHTML = `<form><h1>${title}</h1>${fields.map(f => f.p ? `<p class="mut">${f.p}</p>` : `<label>${f.label}</label>` + (f.options
     ? `<select name="${f.k}">${f.options.map(o => `<option value="${o[0]}" ${o[0] == f.value ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>`
     : f.type === 'checkbox' ? `<input type="checkbox" name="${f.k}" ${f.value ? 'checked' : ''}>`
     : `<input name="${f.k}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.ph ? `placeholder="${f.ph}"` : ''} ${f.type === 'date' || f.type === 'number' ? '' : 'inputmode="' + (f.mode || 'text') + '"'}>`)).join('')}
     <div class="btns">${extra.map((e, i) => `<button type="button" class="${e.cls || 'sec'}" data-x="${i}">${e.label}</button>`).join('')}
-    <button type="button" class="sec" data-x="c">Cancelar</button><button>Salvar</button></div></form>`;
+    <button type="button" class="sec" data-x="c">Cancelar</button><button>${ok}</button></div></form>`;
   m.hidden = false;
   const fm = m.querySelector('form');
-  const vals = () => Object.fromEntries(fields.map(f => [f.k, f.type === 'checkbox' ? fm[f.k].checked : fm[f.k].value]));
+  const vals = () => Object.fromEntries(fields.filter(f => f.k).map(f => [f.k, f.type === 'checkbox' ? fm[f.k].checked : fm[f.k].value]));
   fm.onsubmit = e => { e.preventDefault(); if (onSave(vals()) !== false) close(); };
   fm.onclick = e => { const x = e.target.dataset?.x; if (x === 'c') close(); else if (x != null) { extra[x].fn(vals()); close(); } };
 }
@@ -285,10 +285,11 @@ document.addEventListener('click', async e => {
     undo: () => { [].concat(undo.id).forEach(i => Inbox.undo(S, i)); undo = null; save(); render(); }, csv: () => $('#csv').click(),
     new: () => txForm(), tx: () => txForm(S.tx.find(x => x.id === d.id)), genfixed: genFixed, addfixed: () => fixedForm(), fixed: () => fixedForm(S.fixed.find(x => x.id === d.id)),
     organize: () => { const pl = Inbox.plan(S), n = pl.exclude.length + pl.approve.length;
-      if (!n) return alert('Nada para organizar sozinho. O resto precisa da sua decisão.');
+      if (!n) return form('Organizar sozinho', [{ p: 'Nada para organizar sozinho. O resto precisa da sua decisão.' }], () => {}, [], 'OK');
       const por = {}; pl.exclude.forEach(x => por[x.why] = (por[x.why] || 0) + 1);
-      if (!confirm(`Organizar sozinho?\n\n• Aprovar ${pl.approve.length} com a categoria do banco\n• Excluir ${pl.exclude.length} que só duplicariam: ${Object.entries(por).map(([k, v]) => v + ' ' + k).join('; ') || 'nenhum'}\n• Deixar ${pl.review.length} para você (PIX e o que não reconheço)\n\nVocê pode desfazer logo depois.`)) return;
-      const ids = Inbox.apply(S, pl); save(); offerUndo(ids, `${n} organizados`, 20000); render(); },
+      form('Organizar sozinho?', [{ p: `<b>${pl.approve.length}</b> serão aprovados com a categoria do banco.` }, { p: `<b>${pl.exclude.length}</b> serão excluídos, porque só duplicariam: ${Object.entries(por).map(([k, v]) => v + ' ' + esc(k)).join('; ') || 'nenhum'}. Excluídos não voltam.` },
+        { p: `<b>${pl.review.length}</b> ficam para você (PIX e o que não reconheço). Depois de organizar, você tem 20 segundos para desfazer.` }],
+        () => { const ids = Inbox.apply(S, pl); save(); offerUndo(ids, `${n} organizados`, 20000); }, [], 'Organizar'); },
     obsync: obSync,
     hp: () => { hp = d.id; render(); },
     invest: () => { if (S.portfolios.length === 1) return opForm(S.portfolios[0]); if (!S.portfolios.length) return alert('Crie uma carteira primeiro (+ Carteira).');
