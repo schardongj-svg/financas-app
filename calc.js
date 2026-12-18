@@ -57,8 +57,9 @@ const Calc = {
     const r = { inTot: 0, inPaid: 0, inOpen: 0, outTot: 0, outPaid: 0, outOpen: 0, saveTot: 0, savePaid: 0, saveOpen: 0 };
     for (const t of tx) {
       if (t.src === 'openfinance') continue;
-      const k = t.type === 'in' ? 'in' : Calc.isSave(t) ? 'save' : 'out', st = t.status === 'pago' ? 'Paid' : 'Open';
-      r[k + 'Tot'] += t.cents; r[k + st] += t.cents;
+      const k = t.type === 'in' ? 'in' : Calc.isSave(t) ? 'save' : 'out';
+      const got = t.status === 'pago' ? t.cents : Math.min(t.got || 0, t.cents);                 // aberto pode ter uma parte já recebida/paga
+      r[k + 'Tot'] += t.cents; r[k + 'Paid'] += got; r[k + 'Open'] += t.cents - got;
     }
     r.sobra = r.inTot - r.outTot - r.saveTot;            // previsto: ganhos - gastos - guardar
     r.sobraReal = r.inPaid - r.outPaid - r.savePaid;     // só o que já aconteceu

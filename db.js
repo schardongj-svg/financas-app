@@ -21,7 +21,7 @@ const DB = (() => {
   function mapper(userId, catId) {
     const c = n => (n ? catId(n) : null);
     return {
-      tx: t => ({ id: t.id, user_id: userId, date: t.date, type: t.type, description: t.desc, cents: t.cents, status: t.status, category_id: c(t.cat), src: t.src || 'manual', fixed_id: t.fixedId || null, group_id: t.group || null, receipt_path: t.receipt || null, external_id: t.key || null, pay_method: t.pay || null, card_last4: t.card || null, due_date: t.due || null }),
+      tx: t => ({ id: t.id, user_id: userId, date: t.date, type: t.type, description: t.desc, cents: t.cents, status: t.status, category_id: c(t.cat), src: t.src || 'manual', fixed_id: t.fixedId || null, group_id: t.group || null, receipt_path: t.receipt || null, external_id: t.key || null, pay_method: t.pay || null, card_last4: t.card || null, due_date: t.due || null, paid_cents: t.got || null }),
       fixed: f => ({ id: f.id, user_id: userId, description: f.desc, cents: f.cents ?? null, day: f.day || 1, category_id: c(f.cat) }),
       installments: g => ({ id: g.id, user_id: userId, description: g.desc, total_cents: g.total, n: g.n }),
       portfolios: p => ({ id: p.id, user_id: userId, name: p.name }),
@@ -34,7 +34,7 @@ const DB = (() => {
   function fromRows(R, catName) {
     const n = id => (id ? catName(id) : '');
     const S = empty();
-    S.tx = R.tx.map(r => ({ id: r.id, date: r.date, type: r.type, desc: r.description, cents: +r.cents, status: r.status, cat: n(r.category_id), src: r.src, ...(r.fixed_id && { fixedId: r.fixed_id }), ...(r.group_id && { group: r.group_id }), ...(r.receipt_path && { receipt: r.receipt_path }), ...(r.external_id && { key: r.external_id }), ...(r.pay_method && { pay: r.pay_method }), ...(r.card_last4 && { card: r.card_last4 }), ...(r.due_date && { due: r.due_date }) }));
+    S.tx = R.tx.map(r => ({ id: r.id, date: r.date, type: r.type, desc: r.description, cents: +r.cents, status: r.status, cat: n(r.category_id), src: r.src, ...(r.fixed_id && { fixedId: r.fixed_id }), ...(r.group_id && { group: r.group_id }), ...(r.receipt_path && { receipt: r.receipt_path }), ...(r.external_id && { key: r.external_id }), ...(r.pay_method && { pay: r.pay_method }), ...(r.card_last4 && { card: r.card_last4 }), ...(r.due_date && { due: r.due_date }), ...(r.paid_cents && { got: +r.paid_cents }) }));
     S.cats = (R.cats || []).map(c => c.name).sort((a, b) => a.localeCompare(b));
     S.fixed = R.fixed.map(r => ({ id: r.id, desc: r.description, cents: r.cents == null ? null : +r.cents, day: r.day, cat: n(r.category_id) }));
     S.installments = R.installments.map(r => ({ id: r.id, desc: r.description, total: +r.total_cents, n: r.n }));

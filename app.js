@@ -107,12 +107,11 @@ function txForm(t, preset) {
         const dues = v.due ? Calc.installments(c, n, v.due) : null;
         for (const p of Calc.installments(c, n, v.date)) S.tx.push({ id: uid(), group: g, date: p.date, desc: `${desc} (${p.k}/${n})`, cents: p.cents, status: p.k === 1 ? v.status : 'aberto', src: 'parcela', ...base, ...(dues && { due: dues[p.k - 1].date }) });
         save(); return; }
-      delete t.pay; delete t.card; delete t.due; Object.assign(t, base, { desc, cents: c, date: v.date, status: v.status });
-      if (nw && part > 0 && part < c) {                                   // entrou só uma parte: vira uma linha recebida/paga e o resto fica em aberto
-        S.tx.push({ ...t, id: uid(), cents: part, status: 'pago' }); t.cents = c - part; t.desc = desc + ' (restante)'; t.status = 'aberto';
-      } else if (nw && part >= c && c > 0) t.status = 'pago';
+      delete t.pay; delete t.card; delete t.due; if (t.cents !== c || v.status !== t.status) delete t.got; Object.assign(t, base, { desc, cents: c, date: v.date, status: v.status });
+      if (nw && part > 0 && part < c) { t.got = part; t.status = 'aberto'; } else if (nw && part >= c && c > 0) t.status = 'pago';   // só uma parte: a linha fica cheia, com o que já entrou
+      else if (t.status === 'pago') delete t.got;
       if (nw) S.tx.push(t); save(); },
-    nw ? [] : [...(t.status === 'aberto' && !t.group && t.cents > 1 ? [{ label: t.type === 'in' ? 'Recebi parte' : 'Paguei parte', fn: () => setTimeout(() => partialForm(t), 0) }] : []), { label: 'Excluir', cls: 'del', fn: () => { if (confirm('Excluir este lançamento?')) { S.tx = S.tx.filter(x => x.id !== t.id); Inbox.forget(S, t); save(); } } }]);
+    nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { if (confirm('Excluir este lançamento?')) { S.tx = S.tx.filter(x => x.id !== t.id); Inbox.forget(S, t); save(); } } }]);
 }
 // ---------- categorias ----------
 function renameCat(old, nw) {
@@ -235,13 +234,14 @@ async function importCsv(file) {
 let hp = 'resumo';
 const planMon = m => inMon(m).filter(x => x.src !== 'openfinance');   // v1: o banco fica de fora dos totais (só consulta)
 const sheetRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="grow"><div>${esc(t.desc)}</div><div class="mut">${t.due ? `<span class="${atraso(t) ? 'bad' : ''}">${atraso(t) ? 'venceu' : 'vence'} ${t.due.slice(8)}/${t.due.slice(5, 7)}</span>` : t.date.slice(8) + '/' + t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}${payTxt(t) ? ' · ' + payTxt(t) : ''}${venc(t) ? ' · ' + venc(t) : ''}</div></div>
-  <div style="text-align:right"><div>${fmt(t.cents)}</div><span class="chip ${t.status}" data-act="tog" data-id="${t.id}">${t.status === 'pago' ? (t.type === 'in' ? 'recebido' : 'pago') : 'em aberto'}</span></div></div>`;
-function partialForm(t) {                                     // divide a linha: a parte paga/recebida vira outra linha e o resto fica em aberto
-  const inn = t.type === 'in';
-  form(inn ? 'Recebi só uma parte' : 'Paguei só uma parte', [{ p: `${esc(t.desc)} · total ${fmt(t.cents)}` }, { k: 'val', label: inn ? 'Quanto recebi (R$)' : 'Quanto paguei (R$)', mode: 'decimal', ph: '0,00' }],
-    v => { const c = parseBRL(v.val); if (isNaN(c) || c <= 0 || c >= t.cents) { alert('Informe um valor maior que zero e menor que ' + fmt(t.cents) + '.'); return false; }
-      const parte = { ...t, id: uid(), cents: c, status: 'pago' }; delete parte.key;
-      t.cents -= c; if (!/\(restante\)$/.test(t.desc)) t.desc += ' (restante)'; S.tx.push(parte); save(); }, [], 'Dividir');
+  <div style="text-align:right"><div>${fmt(t.cents)}</div>${t.status === 'aberto' && t.got ? `<div class="mut">${t.type === 'in' ? 'recebido' : 'pago'} ${fmt(t.got)}</div>` : ''}<span class="chip ${t.status}" data-act="tog" data-id="${t.id}">${t.status === 'pago' ? (t.type === 'in' ? 'recebido' : 'pago') : t.got ? 'falta ' + fmt(t.cents - t.got) : t.type === 'in' ? 'a receber' : 'em aberto'}</span></div></div>`;
+function gotForm(t) {                                         // toque numa linha em aberto: quanto já entrou/saiu (total até agora)
+  const inn = t.type === 'in', got = t.got || 0;
+  form(inn ? 'Quanto já recebi?' : 'Quanto já paguei?', [{ p: `<b>${esc(t.desc)}</b> · total ${fmt(t.cents)}<br>${inn ? 'Recebido' : 'Pago'} até agora: ${fmt(got)} · falta ${fmt(t.cents - got)}` },
+    { k: 'val', label: inn ? 'Total recebido até agora (R$)' : 'Total pago até agora (R$)', value: got ? (got / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00' }],
+    v => { const c = v.val.trim() ? parseBRL(v.val) : 0; if (isNaN(c) || c < 0 || c > t.cents) { alert('Informe um valor de 0 até ' + fmt(t.cents) + '.'); return false; }
+      if (c >= t.cents) { t.status = 'pago'; delete t.got; } else if (c > 0) t.got = c; else delete t.got; save(); },
+    [{ label: inn ? 'Recebi tudo' : 'Paguei tudo', fn: () => { t.status = 'pago'; delete t.got; save(); } }, { label: 'Editar lançamento', fn: () => setTimeout(() => txForm(t), 0) }]);
 }
 function resumoPane() {
   const t = planMon(mon).sort((a, b) => (a.status === b.status ? 0 : a.status === 'aberto' ? -1 : 1) || (a.due || a.date).localeCompare(b.due || b.date) || a.desc.localeCompare(b.desc)), m = Calc.month(t);
@@ -376,7 +376,7 @@ function render() {
 document.addEventListener('click', async e => {
   const tb = e.target.closest('[data-tab]'); if (tb) { e.preventDefault(); tab = tb.dataset.tab; return render(); }
   const el = e.target.closest('[data-act]'); if (!el) return; const d = el.dataset;
-  if (d.act === 'tog') { e.stopPropagation(); const t = S.tx.find(x => x.id === d.id); t.status = t.status === 'pago' ? 'aberto' : 'pago'; save(); return render(); }
+  if (d.act === 'tog') { e.stopPropagation(); const t = S.tx.find(x => x.id === d.id); t.status = t.status === 'pago' ? 'aberto' : 'pago'; delete t.got; save(); return render(); }
   const A = {
     signin: () => authGo(db.signIn), signup: () => authGo(db.signUp),
     logout: async () => { await flush(); if (dirty() && !confirm('Há alterações que não subiram para a nuvem. Sair mesmo assim e perdê-las?')) return;
@@ -389,7 +389,7 @@ document.addEventListener('click', async e => {
       const by = {}; l.forEach(x => by[x.cat] = (by[x.cat] || 0) + 1);
       form('Categorizar sozinho', [{ p: `${l.length} despesas vão ganhar categoria:<br>${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([c, n]) => `<b>${esc(c)}</b> ${n}`).join(' · ')}` }, { p: 'Só entram regras claras e o que você já categorizou antes. Dá para desfazer logo depois.' }],
         () => { Inbox.applyCats(S, l); save(); offerUndo(null, `${l.length} categorizadas`, 20000); undo.fn = () => l.forEach(x => { const t = S.tx.find(y => y.id === x.id); if (t) t.cat = ''; }); }, [], 'Categorizar'); }, csv: () => $('#csv').click(),
-    new: () => txForm(), tx: () => txForm(S.tx.find(x => x.id === d.id)), genfixed: genFixed, addfixed: () => fixedForm(), fixed: () => fixedForm(S.fixed.find(x => x.id === d.id)),
+    new: () => txForm(), tx: () => { const t = S.tx.find(x => x.id === d.id); (t.status === 'aberto' ? gotForm : txForm)(t); }, genfixed: genFixed, addfixed: () => fixedForm(), fixed: () => fixedForm(S.fixed.find(x => x.id === d.id)),
     organize: () => { const pl = Inbox.plan(S), n = pl.exclude.length + pl.approve.length;
       if (!n) return form('Organizar sozinho', [{ p: 'Nada para organizar sozinho. O resto precisa da sua decisão.' }], () => {}, [], 'OK');
       const por = {}; pl.exclude.forEach(x => por[x.why] = (por[x.why] || 0) + 1);
