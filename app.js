@@ -242,11 +242,20 @@ function instForm() {
 
 // ---------- investimentos ----------
 const prc = () => S.price || 0;
-async function refreshPrice() {
-  try { const j = await (await fetch('https://api.binance.com/api/v3/ticker/price?symbol=BTCBRL')).json();
-    S.price = Math.round(parseFloat(j.price) * 100); S.priceAt = new Date().toISOString(); save(); render(); ensureHist(true);
-  } catch { form('Cotação manual', [{ k: 'p', label: 'Preço do BTC (R$)', mode: 'decimal' }], v => { const c = parseBRL(v.p); if (isNaN(c)) return false; S.price = c; S.priceAt = new Date().toISOString(); save(); }); }
+// Cotação BTC/BRL: tenta a Binance e, se falhar ou vier lixo, a Coinbase. Nunca grava NaN.
+const PSRC = [['https://api.binance.com/api/v3/ticker/price?symbol=BTCBRL', j => j.price], ['https://api.coinbase.com/v2/prices/BTC-BRL/spot', j => j.data?.amount]];
+let priceBusy = false, priceTry = 0;
+async function fetchPrice() {
+  for (const [u, get] of PSRC) { try { const v = parseFloat(get(await (await fetch(u, { signal: AbortSignal.timeout(8000) })).json())); if (v > 0 && isFinite(v)) return Math.round(v * 100); } catch { /* próxima fonte */ } }
+  return 0;
 }
+async function refreshPrice(silent) {
+  if (priceBusy) return; priceBusy = true; priceTry = Date.now(); render();
+  const c = await fetchPrice(); priceBusy = false;
+  if (c) { S.price = c; S.priceAt = new Date().toISOString(); save(); ensureHist(true); render(); return; }
+  render(); if (!silent) form('Cotação manual', [{ p: 'Não consegui buscar a cotação agora. Digite o preço do BTC:' }, { k: 'p', label: 'Preço do BTC (R$)', mode: 'decimal' }], v => { const x = parseBRL(v.p); if (isNaN(x) || x <= 0) return false; S.price = x; S.priceAt = new Date().toISOString(); save(); });
+}
+const autoPrice = () => { if (!priceBusy && Date.now() - priceTry > 60e3 && (!S.priceAt || Date.now() - Date.parse(S.priceAt) > 5 * 60e3)) setTimeout(() => refreshPrice(true), 0); };
 function opForm(p, o) {
   const nw = !o; o = o || { id: uid(), date: today, type: 'buy', sats: 0, cents: 0, feeCents: 0, estimated: false, note: '' };
   form(nw ? `Nova operação — ${esc(p.name)}` : 'Editar operação', [
@@ -360,15 +369,21 @@ function donut(parts) {
   const tot = parts.reduce((t, p) => t + p.v, 0) || 1, R = 40, C = 2 * Math.PI * R; let off = 0;
   return `<svg class="donut" viewBox="0 0 100 100" role="img" aria-label="Composição dos investimentos">${parts.map(p => { const len = p.v / tot * C, el = `<circle class="${p.c}" cx="50" cy="50" r="${R}" fill="none" stroke="currentColor" stroke-width="14" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 50 50)"/>`; off += len; return el; }).join('')}</svg>`;
 }
+const kfmt = c => { const r = c / 100; return r >= 1e6 ? 'R$ ' + (r / 1e6).toFixed(1).replace('.', ',') + ' mi' : r >= 1e3 ? 'R$ ' + Math.round(r / 1e3) + ' mil' : 'R$ ' + Math.round(r); };
+const dshort = d => d.slice(8) + '/' + d.slice(5, 7) + '/' + d.slice(2, 4);
 function evoChart(ser, hasValue) {
   const W = 320, H = 150, n = ser.length, vals = ser.flatMap(x => hasValue ? [x.value, x.invested] : [x.invested]), mx = Math.max(...vals, 1) * 1.05, mn = Math.max(Math.min(...vals) * 0.9, 0);
   const X = i => n > 1 ? i / (n - 1) * W : W, Y = v => H - 6 - (v - mn) / ((mx - mn) || 1) * (H - 12);
   invGeo = { W, n, ser: ser.map((x, i) => ({ ...x, x: X(i), yv: Y(x.value), yi: Y(x.invested) })), hasValue };
   const pv = invGeo.ser.map(p => p.x + ',' + p.yv).join(' '), pi = invGeo.ser.map(p => p.x + ',' + p.yi).join(' ');
-  return `<svg class="ichart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Evolução do valor do BTC e do valor aportado"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+  const ticks = [mn, (mn + mx) / 2, mx].map(v => ({ v, y: Y(v) }));
+  return `<div class="cw"><svg class="ichart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Evolução do valor do BTC e do valor aportado"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+    ${ticks.map(t => `<line x1="0" x2="${W}" y1="${t.y}" y2="${t.y}" stroke="currentColor" stroke-width="1" stroke-dasharray="2 5" vector-effect="non-scaling-stroke" opacity=".18"/>`).join('')}
     ${hasValue ? `<polygon fill="url(#g)" points="0,${H} ${pv} ${W},${H}"/><polyline class="lv" fill="none" stroke="currentColor" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" points="${pv}"/>` : ''}
     <polyline class="li" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="5 4" vector-effect="non-scaling-stroke" points="${pi}"/>
-    <line id="icr" x1="${W}" x2="${W}" y1="0" y2="${H}" stroke="currentColor" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0"/></svg>`;
+    <line id="icr" x1="${W}" x2="${W}" y1="0" y2="${H}" stroke="currentColor" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0"/></svg>
+    ${ticks.map(t => `<span class="yl" style="top:${(t.y / H * 100).toFixed(1)}%">${kfmt(t.v)}</span>`).join('')}</div>
+    <div class="xax"><span>${dshort(ser[0].date)}</span><span>${dshort(ser[Math.floor((n - 1) / 2)].date)}</span><span>${dshort(ser[n - 1].date)}</span></div>`;
 }
 const evoRead = p => `<b>${p.date.split('-').reverse().join('/')}</b> · Valor ${p.value !== undefined && invGeo.hasValue ? '<b class="lime">' + fmt(p.value) + '</b>' : '—'} · Aportado <b>${fmt(p.invested)}</b>${invGeo.hasValue && p.invested > 0 ? ' · <b class="' + (p.value < p.invested ? 'bad' : 'ok') + '">' + (p.value < p.invested ? '' : '+') + pct1((p.value - p.invested) / p.invested) + '</b>' : ''}`;
 document.addEventListener('pointermove', e => {
@@ -377,7 +392,7 @@ document.addEventListener('pointermove', e => {
   l.setAttribute('x1', p.x); l.setAttribute('x2', p.x); l.setAttribute('opacity', '.5'); $('#iread').innerHTML = evoRead(p);
 });
 function invPane() {
-  ensureHist();
+  ensureHist(); autoPrice();
   const all = S.portfolios.map(p => { try { return Calc.position(p.ops); } catch { return { cost: 0, sats: 0, avgCents: 0 }; } });
   const cost = all.reduce((s, x) => s + x.cost, 0), sat = all.reduce((s, x) => s + x.sats, 0), m = prc() ? Calc.mark({ sats: sat, cost }, prc()) : null;
   const btcV = m ? m.value : cost, banks = bankGroups(), bankT = banks.reduce((t, x) => t + x.saldo, 0), total = btcV + bankT;
@@ -389,7 +404,8 @@ function invPane() {
   else if (m) ser[ser.length - 1].value = m.value;
   const avg = sat ? Math.round(cost * 1e8 / sat) : 0;
   return `<div class="row"><div><div class="mut">Total investido</div><div class="hero">${fmt(total)}</div></div><button data-act="invest">Investir</button></div>
-    ${m ? `<div class="delta ${m.pnl < 0 ? 'bad' : ''}">BTC ${m.pnl < 0 ? '↓' : '↑'} ${fmt(Math.abs(m.pnl))} (${pct1(m.pct)}) sobre o custo</div>` : '<div class="mut">Toque em “BTC” para buscar a cotação.</div>'}
+    ${m ? `<div class="delta ${m.pnl < 0 ? 'bad' : ''}">BTC ${m.pnl < 0 ? '↓' : '↑'} ${fmt(Math.abs(m.pnl))} (${pct1(m.pct)}) sobre o custo</div>` : ''}
+    <div class="row" style="margin-top:var(--s-3)"><div class="mut">${priceBusy ? 'Atualizando a cotação…' : S.priceAt ? `Cotação de ${hhmm(S.priceAt)}${Date.now() - Date.parse(S.priceAt) > 36e5 ? ' (desatualizada)' : ''}` : 'Sem cotação ainda'}</div><button class="sec" data-act="price" ${priceBusy ? 'disabled' : ''}>↻ Atualizar cotação</button></div>
     <div class="grid kpis"><div class="card"><div class="mut">Custo do BTC</div><div class="big">${fmt(cost)}</div></div><div class="card"><div class="mut">Resultado do BTC</div><div class="big ${m && m.pnl < 0 ? 'bad' : 'ok'}">${m ? (m.pnl < 0 ? '−' : '+') + fmt(Math.abs(m.pnl)) : '—'}</div></div>
       <div class="card"><div class="mut">Preço médio</div><div class="big">${avg ? fmt(avg) : '—'}</div></div><div class="card" data-act="price"><div class="mut">Cotação agora ↻</div><div class="big">${prc() ? fmt(prc()) : '—'}</div></div></div>
     <h2>Evolução do BTC</h2><div class="card">
@@ -518,7 +534,7 @@ document.addEventListener('click', async e => {
     ip: () => { ip = d.id; render(); },
     invest: () => { if (S.portfolios.length === 1) return opForm(S.portfolios[0]); if (!S.portfolios.length) return alert('Crie uma carteira primeiro (+ Carteira).');
       form('Investir em qual carteira?', [{ k: 'p', label: 'Carteira', options: S.portfolios.map(p => [p.id, p.name]), value: S.portfolios[0].id }], v => { const p = S.portfolios.find(x => x.id === v.p); setTimeout(() => opForm(p), 0); }); },
-    addinst: instForm, price: refreshPrice, port: () => { openP = openP === d.id ? null : d.id; render(); }, addop: () => opForm(S.portfolios.find(x => x.id === d.id)),
+    addinst: instForm, price: () => refreshPrice(), port: () => { openP = openP === d.id ? null : d.id; render(); }, addop: () => opForm(S.portfolios.find(x => x.id === d.id)),
     op: () => { const p = S.portfolios.find(x => x.id === d.p); opForm(p, p.ops.find(x => x.id === d.id)); },
     addport: () => form('Nova carteira', [{ k: 'n', label: 'Nome' }], v => { if (!v.n.trim()) return false; S.portfolios.push({ id: uid(), name: v.n.trim(), ops: [] }); save(); }),
     export: exportBackup,

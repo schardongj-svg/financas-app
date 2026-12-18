@@ -89,3 +89,7 @@ option{background:var(--c-solid);color:var(--c-text)}
 input.bigin{font:var(--t-hero);min-height:64px;letter-spacing:-.02em}
 .tg{display:flex;align-items:center;gap:var(--s-3);margin-top:var(--s-4);padding:var(--s-3);border:1px solid var(--c-border);border-radius:var(--r-md);background:var(--c-surface);color:var(--c-text);cursor:pointer}.tg input{width:22px;height:22px;accent-color:var(--c-accent);flex:none}
 details.more{margin-top:var(--s-4);border-top:1px solid var(--c-border);padding-top:var(--s-3)}details.more summary{cursor:pointer;color:var(--c-text-muted);font:var(--t-sm);min-height:32px}
+.cw{position:relative}.yl{position:absolute;left:2px;transform:translateY(-100%);font:var(--t-xs);color:var(--c-text-muted);pointer-events:none;text-shadow:0 1px 3px var(--c-bg)}
+.xax{display:flex;justify-content:space-between;font:var(--t-xs);color:var(--c-text-muted);margin-top:var(--s-1)}
+button:disabled{opacity:.5;cursor:default}
+.grid>*{min-width:0}.kpis .big{font:600 18px/24px var(--font-sans)}
