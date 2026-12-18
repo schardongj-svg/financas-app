@@ -41,6 +41,7 @@ async function startSync(session) {
       if (dirty()) { await db.load(); db.forceAll(); await db.push(S); dirty(false); } // alterações feitas offline: sobem sem apagar nada
       S = { ...S, ...await db.load() };
     }
+    if (!catList().length) { S.cats = [...CATS]; save(); }
     syncMsg = 'sincronizado';
   } catch (e) { syncMsg = 'offline: usando os dados deste aparelho'; }
   localStorage.setItem(KEY, JSON.stringify(S)); booting = false; render(); if (locked && localStorage.getItem(LK)) unlock(); else bankSync();
@@ -95,6 +96,8 @@ const PAY = [['', 'Não informado'], ['cartao', 'Cartão'], ['boleto', 'Boleto']
 const venc = t => (t.due ? `vence ${t.due.slice(8)}/${t.due.slice(5, 7)}` : '');
 const atraso = t => t.status === 'aberto' && t.due && t.due < today;
 const payTxt = t => (t.pay ? (t.pay === 'cartao' && t.card ? `cartão ${t.card}` : PAYL[t.pay].toLowerCase()) : '');
+// categorias de partida, tiradas dos gastos do dono; voltam se a conta ficar sem nenhuma
+const CATS = ['Assinaturas', 'Bem-estar', 'Carro', 'Combustível', 'Compras', 'Delivery', 'Energia', 'Escritório', 'Estacionamento', 'Farmácia', 'Impostos', 'Investimento', 'Livros', 'Loteria', 'Mercado', 'Moradia', 'Outros', 'Pedágio', 'Presentes', 'Receita', 'Restaurantes', 'Roupas', 'Saúde', 'Seguros', 'Serviços', 'Telefone e internet'];
 const catList = () => [...new Set([...(S.cats || []), ...S.tx.map(t => t.cat), ...S.fixed.map(f => f.cat)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
 const cardNames = () => (S.cards || []).map(c => c.name), cardOf = n => (S.cards || []).find(c => c.name === n);
 const topCats = () => { const n = {}; S.tx.forEach(x => x.cat && (n[x.cat] = (n[x.cat] || 0) + 1)); return catList().sort((a, b) => (n[b] || 0) - (n[a] || 0)).slice(0, 14); };
@@ -474,7 +477,7 @@ async function lockEnable() {
 async function lockDisable() { try { await verify(); localStorage.removeItem(LK); render(); } catch { alert('Precisa confirmar a digital para desativar.'); } }
 async function unlock() { try { await verify(); locked = false; lockMsg = ''; render(); bankSync(); return; } catch { lockMsg = 'Não deu. Toque para tentar de novo.'; } render(); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (user && localStorage.getItem(LK) && hiddenAt && Date.now() - hiddenAt > 30e3) { locked = true; render(); unlock(); } });
-const FP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>';   // Lucide (ISC)
+const FP = '<svg viewBox="0 0 512 512" aria-hidden="true"><path d="M107 50C154 25 204 13 256 13s102 12 149 37M38 186C87 117 167 75 256 75s171 43 219 113M76 420c-12-32-19-62-19-96 0-105 89-188 199-188s197 83 197 188c0 35-29 63-66 63s-67-28-67-63-29-63-65-63-66 28-66 63c0 82 62 152 141 175M198 493c-45-45-74-99-74-169 0-69 59-125 132-125s132 56 132 125M254 324c0 66 55 120 124 120 12 0 22-1 33-3"/></svg>';
 function lockView() {
   const L = $('#lock'), on = locked && user && localStorage.getItem(LK) && !booting; L.hidden = !on;
   if (on) L.innerHTML = `<h1>Finanças</h1><p class="mut">${esc(lockMsg || 'Confirme com a digital ou o rosto.')}</p><button class="fp" data-act="unlock" aria-label="Desbloquear">${FP}</button><button class="sec" data-act="logout">Não consigo — entrar com a senha</button>`;
