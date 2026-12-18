@@ -228,7 +228,8 @@ function invPane() {
   const mx = Math.max(...pts, 1), mn = Math.min(...pts, 0), W = 300, H = 110, xy = pts.map((v, i) => [pts.length > 1 ? i / (pts.length - 1) * W : W, H - (v - mn) / ((mx - mn) || 1) * (H - 8) - 4]);
   const line = xy.map(p => p.join(',')).join(' ');
   return `<div class="row"><div><div class="mut">Total investido</div><div class="hero">${fmt(btcV + bankT)}</div></div><button data-act="invest">Investir</button></div>
-    <div class="mut">BTC ${fmt(btcV)}${bankT ? ' · Bancos ' + fmt(bankT) : ''}</div>
+    <div class="card" style="margin-top:12px">${S.portfolios.map((p, i) => `<div class="item"><div class="ico c1" aria-hidden="true">₿</div><div class="grow"><div>${esc(p.name)}</div><div class="mut">${btc(all[i].sats)} BTC</div></div><div>${fmt(prc() ? Calc.mark(all[i], prc()).value : all[i].cost)}</div></div>`).join('')}${bankGroups().map(x => `<div class="item"><div class="ico c3" aria-hidden="true">${esc(x.nome.charAt(0))}</div><div class="grow"><div>${esc(x.nome)}</div><div class="mut">${esc(x.tipo)}</div></div><div>${fmt(x.saldo)}</div></div>`).join('')}
+      <div class="row" style="padding-top:12px"><b>Total</b><b>${fmt(btcV + bankT)}</b></div></div>
     ${m ? `<div class="delta ${m.pnl < 0 ? 'bad' : ''}">BTC ${m.pnl < 0 ? '↓' : '↑'} ${fmt(Math.abs(m.pnl))} (${(m.pct * 100).toFixed(1).replace('.', ',')}%) desde o início</div>` : '<div class="mut">Toque em “BTC” para buscar a cotação.</div>'}
     ${pts.length > 1 ? `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução do valor investido"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><polygon fill="url(#g)" points="0,${H} ${line} ${W},${H}"/><polyline fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${line}"/></svg>` : ''}
     <div class="row" style="margin-top:16px"><h2 style="margin:0">Seus títulos (${S.portfolios.length})</h2><button class="sec" data-act="price">${prc() ? 'BTC ' + fmt(prc()) : 'Cotação'} ↻</button></div>
@@ -236,11 +237,13 @@ function invPane() {
     <div class="btns"><button class="sec" data-act="addport">+ Carteira</button></div>
     ${bankInvCard()}`;
 }
+function bankGroups() {
+  const g = {}; (S.bankInv || []).filter(x => x.saldoCents > 0).forEach(x => { const k = x.nome.replace(/^(CDB|LCI|LCA|LC)\s*-\s*/i, '').replace(/\(BRASIL\)/i, '').replace(/\s+S\.A\..*$/i, '').replace(/^BANCO\s+/i, '').trim().toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()); (g[k] ||= { nome: k, tipo: x.tipo, saldo: 0, n: 0, venc: x.vencimento }).saldo += x.saldoCents; g[k].n++; if (x.vencimento < g[k].venc) g[k].venc = x.vencimento; });
+  return Object.values(g).sort((a, b) => b.saldo - a.saldo);
+}
 function bankInvCard() {
-  const l = (S.bankInv || []).filter(x => x.saldoCents > 0);          // cada aplicação resgatada vira um CDB com saldo 0: some da tela
   if (!(S.bankInv || []).length) return db ? '<p class="mut">Investimentos dos bancos: toque em “Buscar do banco” na Caixa de entrada para trazer.</p>' : '';
-  const g = {}; l.forEach(x => { const k = x.nome.replace(/^(CDB|LCI|LCA|LC)\s*-\s*/i, '').replace(/\(BRASIL\)/i, '').replace(/\s+S\.A\..*$/i, '').replace(/^BANCO\s+/i, '').trim().toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()); (g[k] ||= { nome: k, tipo: x.tipo, saldo: 0, n: 0, venc: x.vencimento }).saldo += x.saldoCents; g[k].n++; if (x.vencimento < g[k].venc) g[k].venc = x.vencimento; });
-  const rows = Object.values(g).sort((a, b) => b.saldo - a.saldo), tot = rows.reduce((s, x) => s + x.saldo, 0);
+  const rows = bankGroups(), tot = rows.reduce((s, x) => s + x.saldo, 0);
   return `<h2>Nos bancos (só leitura)</h2><div class="card"><div class="row"><div class="mut">Total aplicado</div><div class="big">${fmt(tot)}</div></div>${rows.map(x => `<div class="item"><div class="ico c3" aria-hidden="true">${esc(x.nome.charAt(0))}</div><div class="grow"><div>${esc(x.nome)}</div><div class="mut">${esc(x.tipo)} · ${x.n} aplicaç${x.n === 1 ? 'ão' : 'ões'}</div></div><div>${fmt(x.saldo)}</div></div>`).join('') || '<span class="mut">Nenhum saldo aplicado.</span>'}</div>`;
 }
 const V = {
