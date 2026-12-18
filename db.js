@@ -21,7 +21,7 @@ const DB = (() => {
   function mapper(userId, catId) {
     const c = n => (n ? catId(n) : null);
     return {
-      tx: t => ({ id: t.id, user_id: userId, date: t.date, type: t.type, description: t.desc, cents: t.cents, status: t.status, category_id: c(t.cat), src: t.src || 'manual', fixed_id: t.fixedId || null, group_id: t.group || null, receipt_path: t.receipt || null, external_id: t.key || null }),
+      tx: t => ({ id: t.id, user_id: userId, date: t.date, type: t.type, description: t.desc, cents: t.cents, status: t.status, category_id: c(t.cat), src: t.src || 'manual', fixed_id: t.fixedId || null, group_id: t.group || null, receipt_path: t.receipt || null, external_id: t.key || null, pay_method: t.pay || null, card_last4: t.card || null }),
       fixed: f => ({ id: f.id, user_id: userId, description: f.desc, cents: f.cents ?? null, day: f.day || 1, category_id: c(f.cat) }),
       installments: g => ({ id: g.id, user_id: userId, description: g.desc, total_cents: g.total, n: g.n }),
       portfolios: p => ({ id: p.id, user_id: userId, name: p.name }),
@@ -34,7 +34,8 @@ const DB = (() => {
   function fromRows(R, catName) {
     const n = id => (id ? catName(id) : '');
     const S = empty();
-    S.tx = R.tx.map(r => ({ id: r.id, date: r.date, type: r.type, desc: r.description, cents: +r.cents, status: r.status, cat: n(r.category_id), src: r.src, ...(r.fixed_id && { fixedId: r.fixed_id }), ...(r.group_id && { group: r.group_id }), ...(r.receipt_path && { receipt: r.receipt_path }), ...(r.external_id && { key: r.external_id }) }));
+    S.tx = R.tx.map(r => ({ id: r.id, date: r.date, type: r.type, desc: r.description, cents: +r.cents, status: r.status, cat: n(r.category_id), src: r.src, ...(r.fixed_id && { fixedId: r.fixed_id }), ...(r.group_id && { group: r.group_id }), ...(r.receipt_path && { receipt: r.receipt_path }), ...(r.external_id && { key: r.external_id }), ...(r.pay_method && { pay: r.pay_method }), ...(r.card_last4 && { card: r.card_last4 }) }));
+    S.cats = (R.cats || []).map(c => c.name).sort((a, b) => a.localeCompare(b));
     S.fixed = R.fixed.map(r => ({ id: r.id, desc: r.description, cents: r.cents == null ? null : +r.cents, day: r.day, cat: n(r.category_id) }));
     S.installments = R.installments.map(r => ({ id: r.id, desc: r.description, total: +r.total_cents, n: r.n }));
     S.portfolios = R.portfolios.map(p => ({ id: p.id, name: p.name, ops: R.ops.filter(o => o.portfolio_id === p.id).map(o => ({ id: o.id, date: o.date, type: o.type, sats: +o.sats, cents: +o.cents, feeCents: +o.fee_cents, estimated: o.estimated, note: o.note || '', ...(o.txid && { txid: o.txid }) })) }));
@@ -52,16 +53,17 @@ const DB = (() => {
   const ORDER = ['installments', 'fixed', 'portfolios', 'tx', 'ops', 'inbox'];
 
   function create(sb) {
-    let userId = null, cats = new Map(), synced = null; // synced: linhas já enviadas, por tabela { id: json }
+    let userId = null, cats = new Map(), synced = null, catSynced = new Set(); // synced: linhas já enviadas, por tabela { id: json }
     const q = async p => { const { data, error } = await p; if (error) throw new Error(error.message); return data; };
     const selectAll = async t => { const out = []; for (let a = 0; ; a += 1000) { const d = await q(sb.from(t).select('*').range(a, a + 999)); out.push(...d); if (d.length < 1000) return out; } };
 
     async function ensureCats(S) {
-      const names = new Set([...S.tx, ...S.fixed, ...(S.inbox || [])].map(x => x.cat).filter(Boolean));
+      const names = wantedCats(S);
       const novos = [...names].filter(n => !cats.has(n)).map(n => ({ id: uuid(), user_id: userId, name: n }));
       if (novos.length) { await q(sb.from('categories').upsert(novos, { onConflict: 'user_id,name' })); novos.forEach(c => cats.set(c.name, c.id)); }
     }
     const catId = n => cats.get(n);
+    const wantedCats = S => new Set([...(S.cats || []), ...S.tx, ...S.fixed, ...(S.inbox || [])].map(x => (typeof x === 'string' ? x : x.cat)).filter(Boolean));
 
     return {
       async session() { const { data } = await sb.auth.getSession(); userId = data.session?.user.id || null; return data.session; },
@@ -78,7 +80,7 @@ const DB = (() => {
       async load() {
         const [cr, ...rest] = await Promise.all(['categories', ...ORDER.map(k => T[k]), 'exclusion_rules'].map(selectAll));
         cats = new Map(cr.map(c => [c.name, c.id])); const byId = new Map(cr.map(c => [c.id, c.name]));
-        const R = Object.fromEntries(ORDER.map((k, i) => [k, rest[i]])); R.exclusions = rest[ORDER.length];
+        const R = Object.fromEntries(ORDER.map((k, i) => [k, rest[i]])); R.exclusions = rest[ORDER.length]; R.cats = cr; catSynced = new Set(cr.map(c => c.name));
         const S = fromRows(R, id => byId.get(id) || '');
         synced = snapshot(S); return S;
       },
@@ -97,6 +99,9 @@ const DB = (() => {
           const gone = Object.keys(prev[k] || {}).filter(id => !(id in cur[k]));
           for (let a = 0; a < gone.length; a += 50) await q(sb.from(T[k]).delete().in('id', gone.slice(a, a + 50))); // em lotes: os ids vão na URL
         }
+        const want = wantedCats(S), goneC = [...catSynced].filter(n => !want.has(n)); // categoria removida: só depois de as linhas já apontarem para outra (on delete set null)
+        for (let a = 0; a < goneC.length; a += 50) await q(sb.from('categories').delete().in('name', goneC.slice(a, a + 50)));
+        goneC.forEach(n => cats.delete(n)); catSynced = new Set(want);
         const pe = new Set(prev.exclusions || []), ce = new Set(cur.exclusions);
         const addE = [...ce].filter(k => !pe.has(k)).map(k => ({ user_id: userId, dedupe_key: k }));
         if (addE.length) await q(sb.from('exclusion_rules').upsert(addE, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true }));

@@ -63,7 +63,7 @@ function form(title, fields, onSave, extra = [], ok = 'Salvar') {
   m.innerHTML = `<form><h1>${title}</h1>${fields.map(f => f.p ? `<p class="mut">${f.p}</p>` : `<label>${f.label}</label>` + (f.options
     ? `<select name="${f.k}">${f.options.map(o => `<option value="${o[0]}" ${o[0] == f.value ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>`
     : f.type === 'checkbox' ? `<input type="checkbox" name="${f.k}" ${f.value ? 'checked' : ''}>`
-    : `<input name="${f.k}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.ph ? `placeholder="${f.ph}"` : ''} ${f.type === 'date' || f.type === 'number' ? '' : 'inputmode="' + (f.mode || 'text') + '"'}>`)).join('')}
+    : `<input name="${f.k}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.ph ? `placeholder="${f.ph}"` : ''} ${f.max ? `maxlength="${f.max}"` : ''} ${f.list ? `list="dl-${f.k}"` : ''} ${f.type === 'date' || f.type === 'number' ? '' : 'inputmode="' + (f.mode || 'text') + '"'}>${f.list ? `<datalist id="dl-${f.k}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`)).join('')}
     <div class="btns">${extra.map((e, i) => `<button type="button" class="${e.cls || 'sec'}" data-x="${i}">${e.label}</button>`).join('')}
     <button type="button" class="sec" data-x="c">Cancelar</button><button>${ok}</button></div></form>`;
   m.hidden = false;
@@ -75,26 +75,52 @@ function form(title, fields, onSave, extra = [], ok = 'Salvar') {
 const close = () => { $('#modal').hidden = true; render(); };
 
 // ---------- lançamentos ----------
+const PAY = [['', 'Não informado'], ['cartao', 'Cartão'], ['boleto', 'Boleto'], ['pix', 'PIX'], ['debito', 'Débito'], ['dinheiro', 'Dinheiro']], PAYL = Object.fromEntries(PAY);
+const payTxt = t => (t.pay ? (t.pay === 'cartao' && t.card ? `cartão ${t.card}` : PAYL[t.pay].toLowerCase()) : '');
+const catList = () => [...new Set([...(S.cats || []), ...S.tx.map(t => t.cat), ...S.fixed.map(f => f.cat)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+const cardList = () => [...new Set(S.tx.map(t => t.card).filter(Boolean))].sort();
 function txForm(t) {
   const nw = !t;
   t = t || { id: uid(), date: today, type: 'out', desc: '', cents: 0, status: 'pago', cat: '', src: 'manual' };
   form(nw ? 'Novo lançamento' : 'Editar', [
     { k: 'type', label: 'Tipo', options: [['out', 'Despesa'], ['in', 'Receita']], value: t.type },
     { k: 'desc', label: 'Descrição', value: t.desc },
-    { k: 'val', label: 'Valor (R$)', value: t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00' },
-    { k: 'date', label: 'Data', type: 'date', value: t.date },
-    { k: 'cat', label: 'Categoria', value: t.cat },
+    { k: 'val', label: nw ? 'Valor (R$) — o total, se for parcelado' : 'Valor (R$)', value: t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00' },
+    { k: 'date', label: 'Data (da 1ª parcela, se parcelado)', type: 'date', value: t.date },
+    { k: 'cat', label: 'Categoria', value: t.cat, list: catList() },
+    { k: 'pay', label: 'Forma de pagamento', options: PAY, value: t.pay || '' },
+    { k: 'card', label: 'Final do cartão (4 números, só se for cartão)', value: t.card || '', mode: 'numeric', max: 4, ph: '1234', list: cardList() },
+    ...(nw ? [{ k: 'n', label: 'Parcelas (1 = à vista)', type: 'number', value: 1 }] : []),
     { k: 'status', label: 'Status', options: [['pago', 'Pago'], ['aberto', 'Em aberto']], value: t.status }],
-    v => { const c = parseBRL(v.val); if (!v.desc.trim() || isNaN(c)) { alert('Informe descrição e valor.'); return false; }
-      Object.assign(t, { type: v.type, desc: v.desc.trim(), cents: c, date: v.date, cat: v.cat.trim(), status: v.status });
+    v => { const c = parseBRL(v.val), n = nw ? Math.round(+v.n || 1) : 1, card = v.pay === 'cartao' ? v.card.trim() : '', desc = v.desc.trim();
+      if (!desc || isNaN(c)) { alert('Informe descrição e valor.'); return false; }
+      if (card && !/^\d{4}$/.test(card)) { alert('O final do cartão tem 4 números (ex.: 1234).'); return false; }
+      if (n < 1 || n > 120 || (n > 1 && v.type === 'in')) { alert('Parcelas: de 1 a 120, e só para despesas.'); return false; }
+      const base = { type: v.type, cat: v.cat.trim(), ...(v.pay && { pay: v.pay }), ...(card && { card }) };
+      if (n > 1) { const g = uid(); S.installments.push({ id: g, desc, total: c, n });          // a 1ª parcela segue o status escolhido; as demais ficam em aberto
+        for (const p of Calc.installments(c, n, v.date)) S.tx.push({ id: uid(), group: g, date: p.date, desc: `${desc} (${p.k}/${n})`, cents: p.cents, status: p.k === 1 ? v.status : 'aberto', src: 'parcela', ...base });
+        save(); return; }
+      delete t.pay; delete t.card; Object.assign(t, base, { desc, cents: c, date: v.date, status: v.status });
       if (nw) S.tx.push(t); save(); },
     nw ? [] : [...(t.status === 'aberto' && !t.group && t.cents > 1 ? [{ label: t.type === 'in' ? 'Recebi parte' : 'Paguei parte', fn: () => setTimeout(() => partialForm(t), 0) }] : []), { label: 'Excluir', cls: 'del', fn: () => { if (confirm('Excluir este lançamento?')) { S.tx = S.tx.filter(x => x.id !== t.id); Inbox.forget(S, t); save(); } } }]);
+}
+// ---------- categorias ----------
+function renameCat(old, nw) {
+  S.cats = [...new Set([...(S.cats || []).map(c => (c === old ? nw : c)), nw])];
+  [...S.tx, ...S.fixed, ...(S.inbox || [])].forEach(x => { if (x.cat === old) x.cat = nw; });
+}
+function removeCat(old) { S.cats = (S.cats || []).filter(c => c !== old); [...S.tx, ...S.fixed, ...(S.inbox || [])].forEach(x => { if (x.cat === old) x.cat = ''; }); }
+function catForm(old) {
+  const cnt = S.tx.filter(t => t.cat === old).length + S.fixed.filter(f => f.cat === old).length;
+  form('Editar categoria', [{ k: 'n', label: 'Nome', value: old }, { p: `${cnt} lançamento${cnt === 1 ? '' : 's'} usa${cnt === 1 ? '' : 'm'} esta categoria. Mudar o nome muda em todos.` }],
+    v => { const nn = v.n.trim(); if (!nn) return false; if (nn !== old) renameCat(old, nn); save(); },
+    [{ label: 'Excluir', cls: 'del', fn: () => setTimeout(() => form('Excluir categoria?', [{ p: `“${esc(old)}” sai da lista. Os ${cnt} lançamentos continuam, só ficam sem categoria.` }], () => { removeCat(old); save(); }, [], 'Excluir'), 0) }]);
 }
 const weekCard = () => { const w = Calc.week(S.tx, today), max = Math.max(...w.days, 1), d = w.prev ? Math.round((w.total - w.prev) / w.prev * 100) : null;
   return `<div class="card"><div class="mut">Gastos essa semana</div><div class="row"><div class="big">${fmt(w.total)}</div>${d === null ? '' : `<div class="delta ${d > 0 ? 'bad' : ''}">${d > 0 ? '↑' : '↓'} ${Math.abs(d)}% vs. semana passada</div>`}</div>
   <div class="wk" role="img" aria-label="Gastos por dia: ${w.days.map((c, i) => ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'][i] + ' ' + fmt(c)).join(', ')}">${w.days.map((c, i) => `<div class="${i === w.todayIdx ? 'hoje' : ''}"><i style="height:${c ? Math.max(6, Math.round(c / max * 100)) : 0}%"${c ? '' : ' class="zero"'}></i><span>${['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][i]}</span></div>`).join('')}</div></div>`; };
 const catCls = c => 'c' + (1 + [...(c || '?')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 5);
-const txRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="ico ${catCls(t.cat)}" aria-hidden="true">${esc((t.cat || t.desc || '?').trim().charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(t.desc)}</div><div class="mut">${t.date.slice(8)}/${t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}</div></div>
+const txRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="ico ${catCls(t.cat)}" aria-hidden="true">${esc((t.cat || t.desc || '?').trim().charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(t.desc)}</div><div class="mut">${t.date.slice(8)}/${t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}${payTxt(t) ? ' · ' + payTxt(t) : ''}</div></div>
   <div style="text-align:right"><div class="${t.type === 'in' ? 'ok' : ''}">${t.type === 'in' ? '+' : '−'}${fmt(t.cents)}</div><span class="chip ${t.status}" data-act="tog" data-id="${t.id}">${t.status === 'pago' ? 'pago' : 'em aberto'}</span></div></div>`;
 const monSel = () => { const ms = [...new Set([...S.tx.map(t => t.date.slice(0, 7)), mon])].sort();
   return `<select class="mon" data-act="mon">${ms.map(m => `<option value="${m}" ${m === mon ? 'selected' : ''}>${monLabel(m)}</option>`).join('')}</select>`; };
@@ -111,7 +137,7 @@ function fixedForm(f) {
   const nw = !f; f = f || { id: uid(), desc: '', cents: null, day: 1, cat: '' };
   form(nw ? 'Novo gasto fixo' : 'Editar fixo', [
     { k: 'desc', label: 'Descrição', value: f.desc }, { k: 'val', label: 'Valor (R$) — vazio se variável', value: f.cents ? (f.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal' },
-    { k: 'day', label: 'Dia do vencimento', type: 'number', value: f.day }, { k: 'cat', label: 'Categoria', value: f.cat }],
+    { k: 'day', label: 'Dia do vencimento', type: 'number', value: f.day }, { k: 'cat', label: 'Categoria', value: f.cat, list: catList() }],
     v => { if (!v.desc.trim()) return false; const c = parseBRL(v.val);
       Object.assign(f, { desc: v.desc.trim(), cents: isNaN(c) ? null : c, day: Math.min(28, Math.max(1, +v.day || 1)), cat: v.cat.trim() }); if (nw) S.fixed.push(f); save(); },
     nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { S.fixed = S.fixed.filter(x => x.id !== f.id); save(); } }]);
@@ -198,7 +224,7 @@ async function importCsv(file) {
 // ---------- telas ----------
 let hp = 'resumo';
 const planMon = m => inMon(m).filter(x => x.src !== 'openfinance');   // v1: o banco fica de fora dos totais (só consulta)
-const sheetRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="grow"><div>${esc(t.desc)}</div><div class="mut">${t.date.slice(8)}/${t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}</div></div>
+const sheetRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="grow"><div>${esc(t.desc)}</div><div class="mut">${t.date.slice(8)}/${t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}${payTxt(t) ? ' · ' + payTxt(t) : ''}</div></div>
   <div style="text-align:right"><div>${fmt(t.cents)}</div><span class="chip ${t.status}" data-act="tog" data-id="${t.id}">${t.status === 'pago' ? (t.type === 'in' ? 'recebido' : 'pago') : 'em aberto'}</span></div></div>`;
 function partialForm(t) {                                     // divide a linha: a parte paga/recebida vira outra linha e o resto fica em aberto
   const inn = t.type === 'in';
@@ -320,7 +346,9 @@ const V = {
       <div class="btns"><button data-act="addfixed">+ Fixo</button></div></div>
       <h2>Compras parceladas</h2><div class="card">${gs || '<span class="mut">Nenhuma.</span>'}<div class="btns"><button data-act="addinst">+ Parcelada</button></div></div>`;
   },
-  more() { return `<h1>Mais</h1><div class="card"><div class="btns" style="flex-direction:column"><button data-act="seed">Carregar dados iniciais (seed.json)</button><button class="sec" data-act="export">Exportar backup</button>
+  cats() { const n = {}; [...S.tx, ...S.fixed].forEach(x => x.cat && (n[x.cat] = (n[x.cat] || 0) + 1));
+    return `<div class="row"><h1>Categorias</h1><button class="sec" data-act="goto" data-id="more">‹ Mais</button></div><div class="card">${catList().map(c => `<div class="item" data-act="cat" data-id="${esc(c)}"><div class="ico ${catCls(c)}" aria-hidden="true">${esc(c.charAt(0).toUpperCase())}</div><div class="grow">${esc(c)}</div><div class="mut">${n[c] || 0} lanç.</div></div>`).join('') || '<span class="mut">Nenhuma categoria ainda.</span>'}<div class="btns"><button data-act="addcat">+ Categoria</button></div></div>`; },
+  more() { return `<h1>Mais</h1><div class="card"><div class="btns" style="flex-direction:column"><button data-act="goto" data-id="cats">Categorias</button><button data-act="seed">Carregar dados iniciais (seed.json)</button><button class="sec" data-act="export">Exportar backup</button>
     <button class="sec" data-act="import">Restaurar backup</button><button class="del" data-act="reset">Apagar tudo</button></div><p class="mut" style="margin-top:10px">${S.tx.length} lançamentos · ${db ? `conta ${esc(user?.email || '')} · ${esc(syncMsg)}` : 'dados só neste aparelho. Faça backup de vez em quando.'}</p>${db ? '<div class="btns"><button class="sec" data-act="logout">Sair</button></div>' : ''}</div>
     <input type="file" id="file" accept=".json" hidden>`; },
 };
@@ -330,7 +358,8 @@ function render() {
   if (booting || (db && !user)) { $('#tabs').innerHTML = ''; $('#view').innerHTML = booting ? '<p class="mut" role="status">Carregando…</p>' : V.login(); return; }
   $('#view').innerHTML = V[tab]() + ((tab === 'home' && hp !== 'inv') || tab === 'tx' ? '<button class="fab" data-act="new" aria-label="Novo lançamento">+</button>' : '')
     + (undo ? `<div class="toast" role="status"><span>${undo.label}</span><button class="sec" data-act="undo">Desfazer</button></div>` : '');
-  $('#tabs').innerHTML = TABS.map(t => `<a href="#" data-tab="${t[0]}" class="${t[0] === (tab === 'inbox' ? 'home' : tab) ? 'on' : ''}" ${t[0] === (tab === 'inbox' ? 'home' : tab) ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[t[0]]}</svg>${t[1]}</a>`).join('');
+  const dt = tab === 'inbox' ? 'home' : tab === 'cats' ? 'more' : tab;
+  $('#tabs').innerHTML = TABS.map(t => `<a href="#" data-tab="${t[0]}" class="${t[0] === dt ? 'on' : ''}" ${t[0] === dt ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[t[0]]}</svg>${t[1]}</a>`).join('');
 }
 
 // ---------- eventos ----------
@@ -358,6 +387,8 @@ document.addEventListener('click', async e => {
         { p: `<b>${pl.review.length}</b> ficam para você (PIX e o que não reconheço). Depois de organizar, você tem 20 segundos para desfazer.` }],
         () => { const ids = Inbox.apply(S, pl); save(); offerUndo(ids, `${n} organizados`, 20000); }, [], 'Organizar'); },
     goto: () => { tab = d.id; render(); scrollTo(0, 0); },
+    cat: () => catForm(d.id),
+    addcat: () => form('Nova categoria', [{ k: 'n', label: 'Nome' }], v => { const n = v.n.trim(); if (!n) return false; if (catList().includes(n)) { alert('Essa categoria já existe.'); return false; } (S.cats ||= []).push(n); save(); }),
     obsync: obSync,
     hp: () => { hp = d.id; render(); },
     ip: () => { ip = d.id; render(); },
