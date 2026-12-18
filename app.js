@@ -76,31 +76,41 @@ const close = () => { $('#modal').hidden = true; render(); };
 
 // ---------- lançamentos ----------
 const PAY = [['', 'Não informado'], ['cartao', 'Cartão'], ['boleto', 'Boleto'], ['pix', 'PIX'], ['debito', 'Débito'], ['dinheiro', 'Dinheiro']], PAYL = Object.fromEntries(PAY);
+const venc = t => (t.due ? `vence ${t.due.slice(8)}/${t.due.slice(5, 7)}` : '');
+const atraso = t => t.status === 'aberto' && t.due && t.due < today;
 const payTxt = t => (t.pay ? (t.pay === 'cartao' && t.card ? `cartão ${t.card}` : PAYL[t.pay].toLowerCase()) : '');
 const catList = () => [...new Set([...(S.cats || []), ...S.tx.map(t => t.cat), ...S.fixed.map(f => f.cat)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
 const cardList = () => [...new Set(S.tx.map(t => t.card).filter(Boolean))].sort();
-function txForm(t) {
+function txForm(t, preset) {
   const nw = !t;
-  t = t || { id: uid(), date: today, type: 'out', desc: '', cents: 0, status: 'pago', cat: '', src: 'manual' };
+  t = t || { id: uid(), date: today, type: 'out', desc: '', cents: 0, status: 'pago', cat: '', src: 'manual', ...preset };
   form(nw ? 'Novo lançamento' : 'Editar', [
     { k: 'type', label: 'Tipo', options: [['out', 'Despesa'], ['in', 'Receita']], value: t.type },
     { k: 'desc', label: 'Descrição', value: t.desc },
     { k: 'val', label: nw ? 'Valor (R$) — o total, se for parcelado' : 'Valor (R$)', value: t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00' },
-    { k: 'date', label: 'Data (da 1ª parcela, se parcelado)', type: 'date', value: t.date },
+    ...(nw ? [{ k: 'part', label: 'Já recebido / pago (R$) — só se foi uma parte', value: '', mode: 'decimal', ph: '0,00' }] : []),
+    { k: 'date', label: 'Data do lançamento', type: 'date', value: t.date },
+    { k: 'due', label: 'Vence em (opcional; da 1ª parcela, se parcelado)', type: 'date', value: t.due || '' },
     { k: 'cat', label: 'Categoria', value: t.cat, list: catList() },
     { k: 'pay', label: 'Forma de pagamento', options: PAY, value: t.pay || '' },
     { k: 'card', label: 'Final do cartão (4 números, só se for cartão)', value: t.card || '', mode: 'numeric', max: 4, ph: '1234', list: cardList() },
     ...(nw ? [{ k: 'n', label: 'Parcelas (1 = à vista)', type: 'number', value: 1 }] : []),
-    { k: 'status', label: 'Status', options: [['pago', 'Pago'], ['aberto', 'Em aberto']], value: t.status }],
-    v => { const c = parseBRL(v.val), n = nw ? Math.round(+v.n || 1) : 1, card = v.pay === 'cartao' ? v.card.trim() : '', desc = v.desc.trim();
+    { k: 'status', label: 'Status', options: [['pago', 'Pago / recebido'], ['aberto', 'Em aberto / a receber']], value: t.status }],
+    v => { const c = parseBRL(v.val), part = v.part ? parseBRL(v.part) : 0, n = nw ? Math.round(+v.n || 1) : 1, card = v.pay === 'cartao' ? v.card.trim() : '', desc = v.desc.trim();
       if (!desc || isNaN(c)) { alert('Informe descrição e valor.'); return false; }
       if (card && !/^\d{4}$/.test(card)) { alert('O final do cartão tem 4 números (ex.: 1234).'); return false; }
       if (n < 1 || n > 120 || (n > 1 && v.type === 'in')) { alert('Parcelas: de 1 a 120, e só para despesas.'); return false; }
-      const base = { type: v.type, cat: v.cat.trim(), ...(v.pay && { pay: v.pay }), ...(card && { card }) };
+      if (nw && v.part && (isNaN(part) || part < 0 || part > c)) { alert('O já recebido/pago não pode passar do valor total.'); return false; }
+      if (n > 1 && part) { alert('Parcelado: deixe o “já recebido/pago” vazio e marque o status.'); return false; }
+      const base = { type: v.type, cat: v.cat.trim(), ...(v.pay && { pay: v.pay }), ...(card && { card }), ...(v.due && { due: v.due }) };
       if (n > 1) { const g = uid(); S.installments.push({ id: g, desc, total: c, n });          // a 1ª parcela segue o status escolhido; as demais ficam em aberto
-        for (const p of Calc.installments(c, n, v.date)) S.tx.push({ id: uid(), group: g, date: p.date, desc: `${desc} (${p.k}/${n})`, cents: p.cents, status: p.k === 1 ? v.status : 'aberto', src: 'parcela', ...base });
+        const dues = v.due ? Calc.installments(c, n, v.due) : null;
+        for (const p of Calc.installments(c, n, v.date)) S.tx.push({ id: uid(), group: g, date: p.date, desc: `${desc} (${p.k}/${n})`, cents: p.cents, status: p.k === 1 ? v.status : 'aberto', src: 'parcela', ...base, ...(dues && { due: dues[p.k - 1].date }) });
         save(); return; }
-      delete t.pay; delete t.card; Object.assign(t, base, { desc, cents: c, date: v.date, status: v.status });
+      delete t.pay; delete t.card; delete t.due; Object.assign(t, base, { desc, cents: c, date: v.date, status: v.status });
+      if (nw && part > 0 && part < c) {                                   // entrou só uma parte: vira uma linha recebida/paga e o resto fica em aberto
+        S.tx.push({ ...t, id: uid(), cents: part, status: 'pago' }); t.cents = c - part; t.desc = desc + ' (restante)'; t.status = 'aberto';
+      } else if (nw && part >= c && c > 0) t.status = 'pago';
       if (nw) S.tx.push(t); save(); },
     nw ? [] : [...(t.status === 'aberto' && !t.group && t.cents > 1 ? [{ label: t.type === 'in' ? 'Recebi parte' : 'Paguei parte', fn: () => setTimeout(() => partialForm(t), 0) }] : []), { label: 'Excluir', cls: 'del', fn: () => { if (confirm('Excluir este lançamento?')) { S.tx = S.tx.filter(x => x.id !== t.id); Inbox.forget(S, t); save(); } } }]);
 }
@@ -224,7 +234,7 @@ async function importCsv(file) {
 // ---------- telas ----------
 let hp = 'resumo';
 const planMon = m => inMon(m).filter(x => x.src !== 'openfinance');   // v1: o banco fica de fora dos totais (só consulta)
-const sheetRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="grow"><div>${esc(t.desc)}</div><div class="mut">${t.date.slice(8)}/${t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}${payTxt(t) ? ' · ' + payTxt(t) : ''}</div></div>
+const sheetRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="grow"><div>${esc(t.desc)}</div><div class="mut">${t.due ? `<span class="${atraso(t) ? 'bad' : ''}">${atraso(t) ? 'venceu' : 'vence'} ${t.due.slice(8)}/${t.due.slice(5, 7)}</span>` : t.date.slice(8) + '/' + t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}${payTxt(t) ? ' · ' + payTxt(t) : ''}${venc(t) ? ' · ' + venc(t) : ''}</div></div>
   <div style="text-align:right"><div>${fmt(t.cents)}</div><span class="chip ${t.status}" data-act="tog" data-id="${t.id}">${t.status === 'pago' ? (t.type === 'in' ? 'recebido' : 'pago') : 'em aberto'}</span></div></div>`;
 function partialForm(t) {                                     // divide a linha: a parte paga/recebida vira outra linha e o resto fica em aberto
   const inn = t.type === 'in';
@@ -234,7 +244,7 @@ function partialForm(t) {                                     // divide a linha:
       t.cents -= c; if (!/\(restante\)$/.test(t.desc)) t.desc += ' (restante)'; S.tx.push(parte); save(); }, [], 'Dividir');
 }
 function resumoPane() {
-  const t = planMon(mon).sort((a, b) => (a.status === b.status ? 0 : a.status === 'aberto' ? -1 : 1) || a.date.localeCompare(b.date) || a.desc.localeCompare(b.desc)), m = Calc.month(t);
+  const t = planMon(mon).sort((a, b) => (a.status === b.status ? 0 : a.status === 'aberto' ? -1 : 1) || (a.due || a.date).localeCompare(b.due || b.date) || a.desc.localeCompare(b.desc)), m = Calc.month(t);
   const ins = t.filter(x => x.type === 'in'), outs = t.filter(x => x.type === 'out' && !Calc.isSave(x)), sv = t.filter(x => x.type === 'out' && Calc.isSave(x));
   const bank = inMon(mon).filter(x => x.src === 'openfinance' && x.type === 'out'), pct = m.outTot ? Math.round(m.outPaid / m.outTot * 100) : 0, list = (r, e) => r.map(sheetRow).join('') || `<span class="mut">${e}</span>`;
   return `<div class="mut">Sobra prevista · ${monLabel(mon).split('/')[0]}</div><div class="hero ${m.sobra < 0 ? 'bad' : ''}">${fmt(m.sobra)}</div>
@@ -242,8 +252,8 @@ function resumoPane() {
     <div class="grid" style="margin-top:16px"><div class="card"><div class="mut">Ganhos</div><div class="big ok">${fmt(m.inTot)}</div><div class="mut">recebido ${fmt(m.inPaid)}</div>${m.inOpen ? `<div class="warn">falta ${fmt(m.inOpen)}</div>` : ''}</div>
       <div class="card"><div class="mut">Despesas</div><div class="big">${fmt(m.outTot)}</div><div class="mut">pago ${fmt(m.outPaid)}</div>${m.outOpen ? `<div class="warn">falta ${fmt(m.outOpen)}</div>` : ''}</div></div>
     ${m.outTot ? `<div class="bar" role="img" aria-label="${pct}% das despesas pagas"><i style="width:${pct}%"></i></div><div class="mut">${pct}% das despesas pagas</div>` : ''}
-    <h2>Ganhos</h2><div class="card">${list(ins, 'Nenhum ganho lançado.')}</div>
-    <h2>Despesas</h2><div class="card">${list(outs, 'Nenhuma despesa lançada.')}</div>
+    <div class="row" style="margin-top:16px"><h2 style="margin:0">Ganhos</h2><button class="sec" data-act="newin">+ Ganho</button></div><div class="card">${list(ins, 'Nenhum ganho lançado.')}</div>
+    <div class="row" style="margin-top:16px"><h2 style="margin:0">Despesas</h2><button class="sec" data-act="newout">+ Despesa</button></div><div class="card">${list(outs, 'Nenhuma despesa lançada.')}</div>
     ${sv.length ? `<h2>Guardar (vai para investimentos)</h2><div class="card">${list(sv, '')}<div class="row" style="padding-top:12px"><span class="mut">Total</span><b>${fmt(m.saveTot)}</b></div></div>` : ''}
     ${Inbox.pending(S).length || db ? `<div class="card" data-act="goto" data-id="inbox"><div class="row"><div><div>Caixa de entrada</div><div class="mut">${Inbox.pending(S).length ? Inbox.pending(S).length + ' para revisar' : 'nada para revisar'}</div></div><div class="mut" aria-hidden="true">›</div></div></div>` : ''}
     ${bank.length ? `<div class="card"><div class="mut">No banco neste mês (só consulta)</div><div class="big">${fmt(sum(bank, () => true))}</div><div class="mut">${bank.length} saídas · não entram nos totais acima</div></div>` : ''}
@@ -388,6 +398,8 @@ document.addEventListener('click', async e => {
         () => { const ids = Inbox.apply(S, pl); save(); offerUndo(ids, `${n} organizados`, 20000); }, [], 'Organizar'); },
     goto: () => { tab = d.id; render(); scrollTo(0, 0); },
     cat: () => catForm(d.id),
+    newin: () => txForm(null, { type: 'in', status: 'aberto', date: mon === today.slice(0, 7) ? today : mon + '-01' }),
+    newout: () => txForm(null, { type: 'out', status: 'aberto', date: mon === today.slice(0, 7) ? today : mon + '-01' }),
     addcat: () => form('Nova categoria', [{ k: 'n', label: 'Nome' }], v => { const n = v.n.trim(); if (!n) return false; if (catList().includes(n)) { alert('Essa categoria já existe.'); return false; } (S.cats ||= []).push(n); save(); }),
     obsync: obSync,
     hp: () => { hp = d.id; render(); },
