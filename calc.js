@@ -52,6 +52,13 @@ const Calc = {
   },
   // Gastos (type 'out') por dia da semana (seg a dom) da semana de `today` e total da semana anterior. Datas ISO, sem fuso.
   // Visão do mês como na planilha. Só o que você lançou (o banco fica de fora); "Guardar"/Investimento não é gasto.
+  // Vencimento da fatura de uma compra no cartão. best = melhor dia de compra (1º dia depois do fechamento), due = dia do vencimento.
+  // Compra no melhor dia ou depois cai na fatura seguinte; se o vencimento é antes do melhor dia, ele cai no mês seguinte ao fechamento.
+  cardDue(date, best, due) {
+    let y = +date.slice(0, 4), m = +date.slice(5, 7); if (+date.slice(8) >= best) m++; if (due < best) m++;
+    y += Math.floor((m - 1) / 12); m = (m - 1) % 12 + 1;
+    return `${y}-${String(m).padStart(2, '0')}-${String(Math.min(due, new Date(Date.UTC(y, m, 0)).getUTCDate())).padStart(2, '0')}`;
+  },
   isSave: t => /^guardar/i.test(t.desc || '') || t.cat === 'Investimento',
   month(tx) {
     const r = { inTot: 0, inPaid: 0, inOpen: 0, outTot: 0, outPaid: 0, outOpen: 0, saveTot: 0, savePaid: 0, saveOpen: 0 };

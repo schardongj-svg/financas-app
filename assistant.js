@@ -9,7 +9,15 @@ const Assist = (() => {
   const money = s => { s = s.replace(/\s/g, ''); if (s.includes(',')) return Math.round(parseFloat(s.replace(/\./g, '').replace(',', '.')) * 100); if (/^\d{1,3}(\.\d{3})+$/.test(s)) return parseInt(s.replace(/\./g, ''), 10) * 100; return Math.round(parseFloat(s) * 100); };
   const STOP = new Set('gastei gasto paguei pago pagar comprei compra foi fui de do da dos das no na nos nas em com um uma o a os as para pra reais real conto contos pila recebi ganhei entrou caiu cartao credito debito boleto pix dinheiro final vence venceu dia hoje ontem anteontem ja so que por ao aos vou receber previsto'.split(' '));
 
-  function one(text, today, S) {
+  const nn = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(), reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Cartão citado pelo nome ("no nubank", "cartão c6 bank"): nome inteiro, ou a 1ª palavra se ela não se repetir entre os cartões
+  function matchCard(text, names) {
+    const l = nn(text), has = w => new RegExp('(^|[^a-z0-9])' + reEsc(w) + '($|[^a-z0-9])').test(l), first = names.map(n => nn(n).trim().split(/\s+/)[0]);
+    for (const n of names) if (has(nn(n).trim())) return { name: n, re: nn(n).trim() };
+    for (const [i, n] of names.entries()) if (first[i].length >= 2 && first.filter(f => f === first[i]).length === 1 && has(first[i])) return { name: n, re: first[i] };
+    return null;
+  }
+  function one(text, today, S, cards) {
     const orig = ' ' + text + ' ', low = orig.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     let o = orig, l = low; const cut = (re, f) => { const m = re.exec(l); if (!m) return null; const sp = ' '.repeat(m[0].length); l = l.slice(0, m.index) + sp + l.slice(m.index + m[0].length); o = o.slice(0, m.index) + sp + o.slice(m.index + m[0].length); return f ? f(m) : m; };
     const it = { type: 'out', desc: '', cents: 0, cat: '', date: today, pay: '', card: '', n: 1, status: 'pago', due: '' };
@@ -18,6 +26,7 @@ const Assist = (() => {
     cut(/\b(?:em\s*)?(\d{1,2})\s*(?:x|vezes|parcelas?)\b/, m => { if (+m[1] > 1 && +m[1] <= 120) it.n = +m[1]; });
     cut(/\bvenc\w*\s*(?:dia\s*|em\s*)?(\d{1,2})(?:\/(\d{1,2}))?/, m => { const mm = m[2] ? +m[2] : tm; if (+m[1] >= 1 && +m[1] <= 31 && mm >= 1 && mm <= 12) { const d = ymd(ty, mm, +m[1]); if (isDate(d)) it.due = d; } });
     cut(/\b(\d{1,2})\/(\d{1,2})\b/, m => { const d = ymd(ty, +m[2], +m[1]); if (isDate(d)) it.date = d; });
+    const mc = matchCard(l, cards || []); if (mc) { cut(new RegExp('\\b' + reEsc(mc.re) + '\\b')); it.card = mc.name; it.pay = 'cartao'; }
     cut(/\banteontem\b/, () => { it.date = addDays(today, -2); }); cut(/\bontem\b/, () => { it.date = addDays(today, -1); }); cut(/\bhoje\b/);
     cut(/\bdia\s*(\d{1,2})\b/, m => { const d = ymd(ty, tm, +m[1]); if (isDate(d)) it.date = d; });
     // valor: o que vier com R$ ou "reais" ganha; senão o primeiro número
@@ -42,7 +51,7 @@ const Assist = (() => {
     if (buf && out.length) out[out.length - 1] += ' e ' + buf;
     return out;
   }
-  const parse = (text, ctx) => split(String(text).slice(0, 600)).map(t => one(t, ctx.today, ctx.S)).filter(Boolean);
+  const parse = (text, ctx) => split(String(text).slice(0, 600)).map(t => one(t, ctx.today, ctx.S, ctx.cards)).filter(Boolean);
   // Resposta do modelo (não confiável): valida cada campo; o que não passa vira vazio ou descarta o item.
   function fromAI(itens, ctx) {
     if (!Array.isArray(itens)) return [];
@@ -54,6 +63,6 @@ const Assist = (() => {
         pay: PAYS.includes(x.forma_pagamento) ? x.forma_pagamento : '', card: /^\d{4}$/.test(String(x.final_cartao || '')) ? String(x.final_cartao) : '', n: n > 1 && n <= 120 ? n : 1, status, due: isDate(x.vence) ? x.vence : '' };
     }).filter(Boolean);
   }
-  return { parse, fromAI, split };
+  return { parse, fromAI, split, matchCard };
 })();
 if (typeof module !== 'undefined') module.exports = Assist;
