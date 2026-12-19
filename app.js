@@ -625,7 +625,7 @@ function reportPdf() {
 const santander = () => (S.bankAcc || []).find(a => a.tipo === 'BANK' && /santander/i.test(a.nome));
 const hhmm = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const saldoCard = () => { if (!db) return ''; const a = santander();
-  return `<div class="card saldo" data-act="obsync" role="button" tabindex="0" aria-label="Atualizar o saldo do banco"><div><div class="mut">Saldo Santander</div><div class="big ${a && a.saldoCents < 0 ? 'bad' : ''}">${a ? fmt(a.saldoCents) : '—'}</div></div><div class="mut" style="text-align:right">${obMsg ? esc(obMsg) : S.bankAt ? 'atualizado ' + hhmm(S.bankAt) + ' ↻' : 'toque para buscar ↻'}</div></div>`; };
+  return `<div class="card saldo" data-act="obsync" role="button" tabindex="0" aria-label="Atualizar o saldo do banco"><div><div class="mut">Saldo Santander</div><div class="big ${a && a.saldoCents < 0 ? 'bad' : ''}">${a ? fmt(a.saldoCents) : '—'}</div></div><div class="mut" style="text-align:right">${obMsg ? esc(obMsg) : S.bankAt ? 'consultado ' + hhmm(S.bankAt) + ' ↻<br>pode estar atrasado em relação ao banco' : 'toque para buscar ↻'}</div></div>`; };
 const V = {
   login() { return `<h1>Entrar</h1><div class="card"><p class="mut">Seus dados ficam na sua conta. Na primeira vez, toque em Criar conta (senha com 10 ou mais caracteres).</p>
     <label for="lemail">E-mail</label><input id="lemail" type="email" autocomplete="email" value="${esc(login.email)}">
