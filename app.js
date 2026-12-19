@@ -329,9 +329,9 @@ function fixedForm(f) {
     nw ? [] : [{ label: 'Encerrar (não pago mais)', cls: 'del', fn: () => { S.fixed = S.fixed.filter(x => x.id !== f.id); S.tx = S.tx.filter(t => !(t.fixedId === f.id && t.status === 'aberto' && t.date.slice(0, 7) > today.slice(0, 7))); save(); } }]);
 }
 function instForm() {
-  form('Compra parcelada', [{ k: 'desc', label: 'Descrição' }, { k: 'val', label: 'Valor total (R$)', mode: 'decimal' },
+  form('Compra parcelada', [{ k: 'desc', label: 'Descrição' }, { k: 'val', label: 'Valor de cada parcela (R$)', mode: 'decimal' },
     { k: 'n', label: 'Nº de parcelas', type: 'number', value: 3 }, { k: 'date', label: 'Data da 1ª parcela', type: 'date', value: today }, catField('')],
-    v => { const c = parseBRL(v.val), n = Math.round(+v.n); if (!v.desc.trim() || isNaN(c) || n < 1 || n > 120) { alert('Confira descrição, valor e parcelas (1 a 120).'); return false; }
+    v => { const n = Math.round(+v.n), c = Math.round(parseBRL(v.val) * n); if (!v.desc.trim() || isNaN(c) || n < 1 || n > 120) { alert('Confira descrição, valor e parcelas (1 a 120).'); return false; }
       const g = uid(); S.installments.push({ id: g, desc: v.desc.trim(), total: c, n });
       for (const p of Calc.installments(c, n, v.date)) S.tx.push({ id: uid(), group: g, date: p.date, type: 'out', desc: `${v.desc.trim()} (${p.k}/${n})`, cents: p.cents, status: 'aberto', cat: v.cat.trim(), src: 'parcela' });
       save(); });
@@ -622,7 +622,7 @@ const V = {
   tx() { const t = inMon(mon).sort((a, b) => b.date.localeCompare(a.date) || a.desc.localeCompare(b.desc));
     return `<div class="row"><button class="sec" data-act="goto" data-id="more">‹ Mais</button></div><div class="row"><h1>Lançamentos</h1>${monSel()}</div><div class="card">${t.map(txRow).join('') || '<span class="mut">Sem lançamentos neste mês.</span>'}</div>`; },
   plan() {
-    const gs = S.installments.map(g => { const p = S.tx.filter(x => x.group === g.id), rest = sum(p, x => x.status === 'aberto'); return `<div class="item row" data-act="inst" data-id="${g.id}"><div>${esc(g.desc)}<div class="mut">${g.n}x · total ${fmt(g.total)}</div></div><div class="warn">${fmt(rest)} a pagar</div></div>`; }).join('');
+    const gs = S.installments.map(g => { const p = S.tx.filter(x => x.group === g.id), rest = sum(p, x => x.status === 'aberto'); return `<div class="item row" data-act="inst" data-id="${g.id}"><div>${esc(g.desc)}<div class="mut">${g.n}x de ${fmt(Math.round(g.total / g.n))} · total ${fmt(g.total)}</div></div><div class="warn">${fmt(rest)} a pagar</div></div>`; }).join('');
     return `<div class="row"><button class="sec" data-act="goto" data-id="more">‹ Mais</button></div><h1>Fixos e parcelados</h1><div class="row"><h2>Gastos fixos (${S.fixed.length})</h2><button class="sec" data-act="genfixed">Gerar ${monLabel(mon)}</button></div>
       <div class="card"><p class="mut">Segure ≡ e arraste para pôr na ordem que quiser. Toque no nome para editar.</p>${fixSorted().map(f => `<div class="item" data-act="fixed" data-id="${f.id}"><div class="grow"><div>${esc(f.desc)}</div><div class="mut">dia ${f.day} · ${f.cents ? fmt(f.cents) : 'variável'}</div></div><button type="button" class="sec grip" data-act="grip" data-id="${f.id}" aria-label="Arrastar ${esc(f.desc)} (ou use as setas do teclado)">≡</button></div>`).join('') || '<span class="mut">Nenhum fixo.</span>'}
       <div class="btns"><button data-act="addfixed">+ Fixo</button></div></div>
