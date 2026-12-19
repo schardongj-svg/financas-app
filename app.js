@@ -256,6 +256,15 @@ function addFixed(m, only) {
   }
   return n;
 }
+// Ordem dos fixos escolhida pelo usuário: guardada como uma linha 'ordem:' em S.exclusions, que já sobe para a nuvem (sem coluna nova no banco).
+// shortcut: 8 primeiros caracteres do id; upgrade: coluna position em fixed_expenses se a lista passar de ~250.
+const fixRank = id => { const o = (S.exclusions || []).find(k => k.startsWith('ordem:')), i = o ? o.slice(6).split(',').indexOf(String(id).slice(0, 8)) : -1; return i < 0 ? 1e6 : i; };
+const fixSorted = () => [...S.fixed].sort((a, b) => fixRank(a.id) - fixRank(b.id));
+function moveFixed(id, passo) {
+  const l = fixSorted(), i = l.findIndex(f => f.id === id), j = i + passo; if (i < 0 || j < 0 || j >= l.length) return;
+  [l[i], l[j]] = [l[j], l[i]];
+  S.exclusions = [...(S.exclusions || []).filter(k => !k.startsWith('ordem:')), 'ordem:' + l.map(f => f.id.slice(0, 8)).join(',')]; save(); render();
+}
 // Os fixos entram sozinhos nos próximos meses do seletor, uma vez por fixo e por mês (marcado em S.exclusions, que sobe para a nuvem): linha apagada não volta.
 // O mês atual não é preenchido aqui (só ao criar um fixo), para não encher de "vencido" um mês já em andamento.
 function fillFixed() {
@@ -427,7 +436,7 @@ function resumoPane() {
       <div class="card"><div class="mut">Despesas</div><div class="big">${fmt(m.outTot)}</div><div class="mut">pago ${fmt(m.outPaid)}</div>${m.outOpen ? `<div class="warn">falta ${fmt(m.outOpen)}</div>` : ''}</div></div>
     ${m.outTot ? `<div class="bar" role="img" aria-label="${pct}% das despesas pagas"><i style="width:${pct}%"></i></div><div class="mut">${pct}% das despesas pagas</div>` : ''}
     <div class="row" style="margin-top:16px"><h2 style="margin:0">Ganhos</h2><button class="sec" data-act="newin">+ Ganho</button></div><div class="card">${list(ins, 'Nenhum ganho lançado.')}</div>
-    <div class="row" style="margin-top:16px"><h2 style="margin:0">Despesas</h2><button class="sec" data-act="newout">+ Despesa</button></div><div class="card">${fxs.length ? `<div class="mut">Fixos do mês</div>${list(fxs, '')}${outros.length ? '<div class="mut" style="margin-top:12px">Outras despesas</div>' : ''}` : ''}${list(outros, fxs.length ? '' : 'Nenhuma despesa lançada.')}</div>
+    <div class="row" style="margin-top:16px"><h2 style="margin:0">Despesas</h2><button class="sec" data-act="newout">+ Despesa</button></div><div class="card">${fxs.length ? `<div class="row"><div class="mut">Fixos do mês</div><button class="sec" data-act="goto" data-id="plan">Ordenar</button></div>${list([...fxs].sort((a, b) => fixRank(a.fixedId) - fixRank(b.fixedId)), '')}${outros.length ? '<div class="mut" style="margin-top:12px">Outras despesas</div>' : ''}` : ''}${list(outros, fxs.length ? '' : 'Nenhuma despesa lançada.')}</div>
     ${sv.length ? `<h2>Guardar (vai para investimentos)</h2><div class="card">${list(sv, '')}<div class="row" style="padding-top:12px"><span class="mut">Total</span><b>${fmt(m.saveTot)}</b></div></div>` : ''}
     ${bank.length ? `<div class="card"><div class="mut">No banco neste mês (só consulta)</div><div class="big">${fmt(sum(bank, () => true))}</div><div class="mut">${bank.length} saídas · não entram nos totais acima</div></div>` : ''}
     ${weekCard()}`;
@@ -593,7 +602,7 @@ const V = {
   plan() {
     const gs = S.installments.map(g => { const p = S.tx.filter(x => x.group === g.id), rest = sum(p, x => x.status === 'aberto'); return `<div class="item row" data-act="inst" data-id="${g.id}"><div>${esc(g.desc)}<div class="mut">${g.n}x · total ${fmt(g.total)}</div></div><div class="warn">${fmt(rest)} a pagar</div></div>`; }).join('');
     return `<div class="row"><button class="sec" data-act="goto" data-id="more">‹ Mais</button></div><h1>Fixos e parcelados</h1><div class="row"><h2>Gastos fixos (${S.fixed.length})</h2><button class="sec" data-act="genfixed">Gerar ${monLabel(mon)}</button></div>
-      <div class="card">${S.fixed.map(f => `<div class="item row" data-act="fixed" data-id="${f.id}"><div>${esc(f.desc)}<div class="mut">dia ${f.day}</div></div><div>${f.cents ? fmt(f.cents) : '<span class="mut">variável</span>'}</div></div>`).join('') || '<span class="mut">Nenhum fixo.</span>'}
+      <div class="card"><p class="mut">Use as setas para pôr na ordem que quiser. Toque no nome para editar.</p>${fixSorted().map((f, i, l) => `<div class="item" data-act="fixed" data-id="${f.id}"><div class="grow"><div>${esc(f.desc)}</div><div class="mut">dia ${f.day} · ${f.cents ? fmt(f.cents) : 'variável'}</div></div>${[[-1, 'up', '↑', 'Subir', i === 0], [1, 'down', '↓', 'Descer', i === l.length - 1]].map(([, a, sym, txt, off]) => `<button type="button" class="sec mv" data-act="${a}" data-id="${f.id}" aria-label="${txt} ${esc(f.desc)}" ${off ? 'disabled' : ''}>${sym}</button>`).join('')}</div>`).join('') || '<span class="mut">Nenhum fixo.</span>'}
       <div class="btns"><button data-act="addfixed">+ Fixo</button></div></div>
       <h2>Compras parceladas</h2><div class="card">${gs || '<span class="mut">Nenhuma.</span>'}<div class="btns"><button data-act="addinst">+ Parcelada</button></div></div>`;
   },
@@ -648,7 +657,7 @@ document.addEventListener('click', async e => {
     obsync: () => bankSync(true),
     hp: () => { hp = d.id; render(); },
     ip: () => { ip = d.id; render(); },
-    inst: () => instEdit(S.installments.find(x => x.id === d.id)), editport: () => editPort(S.portfolios.find(x => x.id === d.id)), addcard: () => cardForm(), card: () => cardForm(S.cards.find(x => x.id === d.id)),
+    up: () => moveFixed(d.id, -1), down: () => moveFixed(d.id, 1), inst: () => instEdit(S.installments.find(x => x.id === d.id)), editport: () => editPort(S.portfolios.find(x => x.id === d.id)), addcard: () => cardForm(), card: () => cardForm(S.cards.find(x => x.id === d.id)),
     invest: () => { if (S.portfolios.length === 1) return opForm(S.portfolios[0]); if (!S.portfolios.length) return alert('Crie uma carteira primeiro (+ Carteira).');
       form('Investir em qual carteira?', [{ k: 'p', label: 'Carteira', options: S.portfolios.map(p => [p.id, p.name]), value: S.portfolios[0].id }], v => { const p = S.portfolios.find(x => x.id === v.p); setTimeout(() => opForm(p), 0); }); },
     addinst: instForm, price: () => refreshPrice(), port: () => { openP = openP === d.id ? null : d.id; render(); }, addop: () => opForm(S.portfolios.find(x => x.id === d.id)),
