@@ -111,12 +111,13 @@ function tidyTx() {
     const btn = v => fm.querySelector(`.seg[data-for=status] [data-seg=${v}]`);
     btn('pago').textContent = inn ? 'Já recebi' : 'Já paguei'; btn('aberto').textContent = inn ? 'Vou receber' : 'Vou pagar';
     label('status', inn ? 'Já recebeu?' : 'Já pagou?');
-    label('date', card ? 'Dia da compra (o vencimento sai da fatura)' : open ? (inn ? 'Recebo em' : 'Vence em') : 'Quando?');
+    label('date', card ? 'Dia da compra' : 'Quando?');
+    label('due', card ? 'Vencimento (vazio = sai da fatura)' : inn ? 'Previsto para receber (opcional)' : 'Vencimento (opcional)');
   };
   fm.addEventListener('click', upd); upd();
 }
 function makeFixed(t) {                                        // "repetir todo mês": cria o modelo e já põe nos meses seguintes que estiverem abertos
-  const f = { id: uid(), desc: t.desc, cents: t.cents || null, day: Math.min(28, +t.date.slice(8) || 1), cat: t.cat || '' };
+  const f = { id: uid(), desc: t.desc, cents: t.cents || null, day: Math.min(28, +(t.due || t.date).slice(8) || 1), cat: t.cat || '' };
   S.fixed.push(f); t.fixedId = f.id; t.src = 'fixo';
   for (const m of nextMons()) if (m <= t.date.slice(0, 7)) (S.exclusions ||= []).push(`fx:${f.id}:${m}`);   // não repete antes do mês em que começa
   fillFixed();
@@ -135,7 +136,8 @@ function txForm(t, preset) {
     ...(nw ? [{ k: 'n', label: 'Em quantas vezes? (o valor acima é o total)', type: 'number', value: 2 }] : []),
     { k: 'status', label: 'Já pagou?', options: [['pago', 'Já paguei'], ['aberto', 'Vou pagar']], value: t.status, seg: true },
     { k: 'pm', label: 'Como?', options: PM, value: pm, seg: true },
-    { k: 'date', label: 'Quando?', type: 'date', value: (t.status === 'aberto' && !t.card && t.due) || t.date },
+    { k: 'date', label: 'Quando?', type: 'date', value: t.date },
+    { k: 'due', label: 'Vencimento', type: 'date', value: t.due || '' },
     ...(nw ? [{ det: 'Paguei só uma parte' }, { k: 'part', label: 'Quanto já foi (R$)', value: '', mode: 'decimal', ph: '0,00' }] : [])],
     v => { const c = parseBRL(v.val), part = v.part ? parseBRL(v.part) : 0, out = v.type === 'out', parc = out && v.rep === 'parc', n = parc ? Math.round(+v.n || 0) : 1;
       const card = out && v.pm.startsWith('card:') ? v.pm.slice(5) : '', pay = card ? 'cartao' : out ? v.pm : '', cd = cardOf(card), desc = v.desc.trim(), fixo = out && v.rep === 'fixo';
@@ -144,9 +146,9 @@ function txForm(t, preset) {
       if (nw && v.part && (isNaN(part) || part < 0 || part > c)) { alert('O que já foi não pode passar do valor total.'); return false; }
       if (n > 1 && part) { alert('Parcelado: deixe “paguei só uma parte” vazio.'); return false; }
       const base = { type: v.type, cat: v.cat.trim(), ...(pay && { pay }), ...(card && { card }) };
-      const due1 = cd ? Calc.cardDue(v.date, cd.best, cd.due) : v.status === 'aberto' ? v.date : t.due || '';   // a pagar: a data é o vencimento
-      if (n > 1) { const g = uid(); S.installments.push({ id: g, desc, total: c, n });          // a 1ª parcela segue a situação escolhida; as demais ficam em aberto
-        for (const p of Calc.installments(c, n, v.date)) S.tx.push({ id: uid(), group: g, date: p.date, desc: `${desc} (${p.k}/${n})`, cents: p.cents, status: p.k === 1 ? v.status : 'aberto', src: 'parcela', ...base, due: cd ? Calc.cardDue(p.date, cd.best, cd.due) : p.date });
+      const due1 = v.due || (cd ? Calc.cardDue(v.date, cd.best, cd.due) : v.status === 'aberto' ? v.date : '');   // vazio: fatura do cartão, ou a própria data se ainda falta pagar
+      if (n > 1) { const g = uid(), dues = v.due ? Calc.installments(c, n, v.due).map(p => p.date) : null; S.installments.push({ id: g, desc, total: c, n });          // a 1ª parcela segue a situação escolhida; as demais ficam em aberto
+        for (const p of Calc.installments(c, n, v.date)) S.tx.push({ id: uid(), group: g, date: p.date, desc: `${desc} (${p.k}/${n})`, cents: p.cents, status: p.k === 1 ? v.status : 'aberto', src: 'parcela', ...base, due: dues ? dues[p.k - 1] : cd ? Calc.cardDue(p.date, cd.best, cd.due) : p.date });
         save(); return; }
       delete t.pay; delete t.card; delete t.due; if (t.cents !== c || v.status !== t.status) delete t.got; Object.assign(t, base, { desc, cents: c, date: v.date, status: v.status }, due1 && { due: due1 });
       if (nw && part > 0 && part < c) { t.got = part; t.status = 'aberto'; } else if (nw && part >= c && c > 0) t.status = 'pago';   // só uma parte: a linha fica cheia, com o que já entrou
