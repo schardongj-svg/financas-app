@@ -101,3 +101,4 @@ button:disabled{opacity:.5;cursor:default}
 .pg i{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--c-warning);display:grid;place-items:center;font:700 12px/1 sans-serif;font-style:normal}
 .pg.on{background:var(--c-success);border-color:var(--c-success);color:var(--c-on-accent)}.pg.on i{border-color:currentColor}
 .grip{flex:none;width:48px;min-height:48px;padding:0;font-size:22px;cursor:grab;touch-action:none;user-select:none}.item.drag{background:var(--c-surface-2);border-radius:var(--r-md);outline:1.5px solid var(--c-accent)}
+.bloco summary{cursor:pointer;list-style:none;min-height:44px}.bloco summary::-webkit-details-marker{display:none}.bloco summary b:first-child::before{content:'▸ ';color:var(--c-accent)}.bloco[open] summary b:first-child::before{content:'▾ '}.bloco[open] summary{margin-bottom:var(--s-2)}

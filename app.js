@@ -457,6 +457,13 @@ function saveForm() {                                         // meta do mês: o
       if (isNaN(c) || c <= 0 || isNaN(g) || g < 0 || g > c) { alert('Informe o total e, se quiser, quanto já guardou (até o total).'); return false; }
       S.tx.push({ id: uid(), date: v.date, type: 'out', desc: v.desc.trim() || 'Guardar', cents: c, status: g === c ? 'pago' : 'aberto', cat: 'Investimento', src: 'manual', ...(g > 0 && g < c && { got: g }) }); save(); });
 }
+// Blocos que abrem e fecham. O aparelho lembra a escolha (preferência de tela: não vai para a nuvem).
+const aberto = (k, padrao) => { const v = localStorage.getItem('financas.bloco.' + k); return v === null ? padrao : v === '1'; };
+document.addEventListener('toggle', e => { const k = e.target.dataset?.bloco; if (k) localStorage.setItem('financas.bloco.' + k, e.target.open ? '1' : '0'); }, true);
+function bloco(k, nome, l, padrao, extra = '') {
+  const tot = sum(l, () => true), pago = sum(l.map(t => ({ ...t, cents: t.status === 'pago' ? t.cents : Math.min(t.got || 0, t.cents) })), () => true);
+  return `<details class="card bloco" data-bloco="${k}"${aberto(k, padrao) ? ' open' : ''}><summary><div class="row"><b>${nome}</b><b>${fmt(tot)}</b></div><div class="mut">${l.length} ${l.length === 1 ? 'item' : 'itens'} · pago ${fmt(pago)}${tot > pago ? ` · <span class="warn">falta ${fmt(tot - pago)}</span>` : ''}</div></summary>${l.length ? extra + l.map(sheetRow).join('') : '<span class="mut">Nenhum gasto neste bloco.</span>'}</details>`;
+}
 function resumoPane() {
   fillFixed();
   const t = planMon(mon).sort((a, b) => (a.status === b.status ? 0 : a.status === 'aberto' ? -1 : 1) || (a.due || a.date).localeCompare(b.due || b.date) || a.desc.localeCompare(b.desc)), m = Calc.month(t);
@@ -468,7 +475,9 @@ function resumoPane() {
       <div class="card"><div class="mut">Despesas</div><div class="big">${fmt(m.outTot)}</div><div class="mut">pago ${fmt(m.outPaid)}</div>${m.outOpen ? `<div class="warn">falta ${fmt(m.outOpen)}</div>` : ''}</div></div>
     ${m.outTot ? `<div class="bar" role="img" aria-label="${pct}% das despesas pagas"><i style="width:${pct}%"></i></div><div class="mut">${pct}% das despesas pagas</div>` : ''}
     <div class="row" style="margin-top:16px"><h2 style="margin:0">Ganhos</h2><button class="sec" data-act="newin">+ Ganho</button></div><div class="card">${list(ins, 'Nenhum ganho lançado.')}</div>
-    <div class="row" style="margin-top:16px"><h2 style="margin:0">Despesas</h2><button class="sec" data-act="newout">+ Despesa</button></div><div class="card">${fxs.length ? `<div class="row"><div class="mut">Fixos do mês</div><button class="sec" data-act="goto" data-id="plan">Ordenar</button></div>${list([...fxs].sort((a, b) => fixRank(a.fixedId) - fixRank(b.fixedId)), '')}${outros.length ? '<div class="mut" style="margin-top:12px">Outras despesas</div>' : ''}` : ''}${list(outros, fxs.length ? '' : 'Nenhuma despesa lançada.')}</div>
+    <div class="row" style="margin-top:16px"><h2 style="margin:0">Despesas</h2><button class="sec" data-act="newout">+ Despesa</button></div>
+    ${bloco('fix', 'Fixos e parcelas', [...fxs].sort((a, b) => (a.group ? 2e6 : fixRank(a.fixedId)) - (b.group ? 2e6 : fixRank(b.fixedId))), false, '<button class="sec" data-act="goto" data-id="plan">Ordenar</button>')}
+    ${bloco('out', 'Outros gastos', outros, true)}
     <div class="row" style="margin-top:16px"><h2 style="margin:0">Guardar</h2><button class="sec" data-act="newsave">+ Guardar</button></div><div class="card">${list(sv, 'Nada para guardar neste mês.')}${sv.length ? `<div class="row" style="padding-top:12px"><span class="mut">Total</span><b>${fmt(m.saveTot)}</b></div><div class="row"><span class="mut">Já guardado</span><span>${fmt(m.savePaid)}</span></div>${m.saveOpen ? `<div class="row"><span class="mut">Falta</span><span class="warn">${fmt(m.saveOpen)}</span></div>` : ''}<p class="mut">O total já sai da sobra prevista.</p>` : ''}</div>
     ${bank.length ? `<div class="card"><div class="mut">No banco neste mês (só consulta)</div><div class="big">${fmt(sum(bank, () => true))}</div><div class="mut">${bank.length} saídas · não entram nos totais acima</div></div>` : ''}
     ${weekCard()}`;
