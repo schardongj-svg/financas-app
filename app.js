@@ -320,6 +320,7 @@ function fixedForm(f) {
     v => { if (!v.desc.trim()) return false; const c = parseBRL(v.val);
       const antes = { ...f };
       Object.assign(f, { desc: v.desc.trim(), cents: isNaN(c) ? null : c, day: Math.min(28, Math.max(1, +v.day || 1)), cat: v.cat.trim() });
+      if (f.desc !== antes.desc) S.tx.forEach(t => { if (t.fixedId === f.id) t.desc = f.desc; });   // nome novo vale para todos os meses
       if (f.cat !== antes.cat) S.tx.forEach(t => { if (t.fixedId === f.id) t.cat = f.cat; });   // categoria vale para todos os meses, pagos também
       if (nw) { S.fixed.push(f); addFixed(today.slice(0, 7), f); fillFixed(); }
       else for (const t of S.tx) if (t.fixedId === f.id && t.status === 'aberto' && !t.got && t.date.slice(0, 7) >= v.from) {
