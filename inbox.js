@@ -74,7 +74,7 @@ const Inbox = {
     'Assinaturas': 'spotify apple netflix youtube disney prime icloud hbo globoplay deezer chatgpt claude assinatura mensalidade',
     'Bem-estar|Saúde': 'academia pilates crossfit natacao massagem salao cabelo barbeiro barbearia manicure unha estetica perfume cosmetico',
     'Mercado|Alimentação': 'mercado supermercado sams cesta feira acougue hortifruti atacadao atacado fort angeloni bistek giassi komprao',
-    'Alimentação|Mercado': 'comida padaria pao marmita leite carne fruta',
+    'Alimentação|Mercado': 'comida padaria pao marmita leite carne fruta monster redbull energetico refrigerante coca pepsi guarana suco chocolate bala doce salgado salgadinho biscoito bolacha conveniencia',
     'Restaurantes|Alimentação': 'restaurante lanche lanchonete pizza pizzaria almoco jantar cafe sorvete hamburguer burger sushi churrasco churrascaria cerveja bar mcdonalds acai pastel',
     'Delivery|Restaurantes|Alimentação': 'ifood delivery rappi tele entrega',
     'Combustível|Carro': 'combustivel gasolina etanol diesel posto abastecimento abasteci',
