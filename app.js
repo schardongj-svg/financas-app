@@ -101,6 +101,20 @@ const CATS = ['Assinaturas', 'Bem-estar', 'Carro', 'Combustível', 'Compras', 'D
 const catList = () => [...new Set([...(S.cats || []), ...S.tx.map(t => t.cat), ...S.fixed.map(f => f.cat)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
 const cardNames = () => (S.cards || []).map(c => c.name), cardOf = n => (S.cards || []).find(c => c.name === n);
 const topCats = () => { const n = {}; S.tx.forEach(x => x.cat && (n[x.cat] = (n[x.cat] || 0) + 1)); return catList().sort((a, b) => (n[b] || 0) - (n[a] || 0)).slice(0, 14); };
+// esconde o que não se aplica e troca as perguntas conforme a escolha
+function tidyTx() {
+  const fm = $('#modal form'), upd = () => {
+    const inn = fm.type.value === 'in', open = fm.status.value === 'aberto', card = !inn && fm.pm.value.startsWith('card:');
+    const show = (k, on) => { const el = fm[k]; if (!el) return; const box = el.type === 'hidden' ? el.nextElementSibling : el; for (const x of [box, el.type === 'hidden' ? el.previousElementSibling : el.previousElementSibling]) if (x) x.style.display = on ? '' : 'none'; };
+    const label = (k, txt) => { const el = fm[k]; el.previousElementSibling.textContent = txt; };
+    show('rep', !inn); show('pm', !inn); show('n', !inn && fm.rep?.value === 'parc');
+    const btn = v => fm.querySelector(`.seg[data-for=status] [data-seg=${v}]`);
+    btn('pago').textContent = inn ? 'Já recebi' : 'Já paguei'; btn('aberto').textContent = inn ? 'Vou receber' : 'Vou pagar';
+    label('status', inn ? 'Já recebeu?' : 'Já pagou?');
+    label('date', card ? 'Dia da compra (o vencimento sai da fatura)' : open ? (inn ? 'Recebo em' : 'Vence em') : 'Quando?');
+  };
+  fm.addEventListener('click', upd); upd();
+}
 function makeFixed(t) {                                        // "repetir todo mês": cria o modelo e já põe nos meses seguintes que estiverem abertos
   const f = { id: uid(), desc: t.desc, cents: t.cents || null, day: Math.min(28, +t.date.slice(8) || 1), cat: t.cat || '' };
   S.fixed.push(f); t.fixedId = f.id; t.src = 'fixo';
@@ -110,38 +124,38 @@ function makeFixed(t) {                                        // "repetir todo 
 function txForm(t, preset) {
   const nw = !t;
   t = t || { id: uid(), date: today, type: 'out', desc: '', cents: 0, status: 'pago', cat: '', src: 'manual', ...preset };
+  const cards = [...new Set([...cardNames(), ...(t.card ? [t.card] : [])])], pm = t.card ? 'card:' + t.card : t.pay || '';
+  const PM = [['pix', 'PIX'], ...(cards.length ? cards.map(n => ['card:' + n, esc(n)]) : [['cartao', 'Cartão']]), ['boleto', 'Boleto'], ['debito', 'Débito'], ['dinheiro', 'Dinheiro']];
   form(nw ? 'Novo lançamento' : 'Editar', [
-    { k: 'type', label: 'Tipo', options: [['out', 'Despesa'], ['in', 'Receita']], value: t.type, seg: true },
-    { k: 'val', label: 'Valor (R$)', value: t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00', big: true, focus: nw },
-    { k: 'desc', label: 'Descrição', value: t.desc, ph: 'ex.: mercado, aluguel' },
-    { k: 'cat', label: 'Categoria', value: t.cat, list: catList(), chips: topCats(), ph: 'toque acima ou digite' },
-    { k: 'status', label: 'Situação', options: [['pago', 'Pago / recebido'], ['aberto', 'Em aberto']], value: t.status, seg: true },
-    { k: 'pay', label: 'Como pagou', options: [['', 'Nenhuma'], ...PAY.slice(1)], value: t.pay || '', seg: true },
-    ...(cardNames().length ? [{ k: 'card', label: 'Cartão (o vencimento sai da fatura)', options: [['', 'Nenhum'], ...cardNames().map(n => [n, esc(n)])], value: t.card || '', seg: true }] : [{ p: 'Para escolher o cartão, cadastre em Mais → Cartões.' }]),
-    ...(t.fixedId ? [] : [{ k: 'fixo', label: 'Repetir todo mês (gasto fixo)', value: false, tg: true }]),
-    { k: 'date', label: 'Data', type: 'date', value: t.date },
-    { k: 'due', label: 'Vencimento (opcional)', type: 'date', value: t.due || '' },
-    ...(nw ? [{ k: 'n', label: 'Parcelas (1 = à vista) — o valor acima é o total', type: 'number', value: 1 }] : []),
-    { det: 'Pagamento parcial' },
-    ...(nw ? [{ k: 'part', label: 'Já recebido / pago (R$) — só se foi uma parte', value: '', mode: 'decimal', ph: '0,00' }] : [])],
-    v => { const c = parseBRL(v.val), part = v.part ? parseBRL(v.part) : 0, n = nw ? Math.round(+v.n || 1) : 1, card = v.card || '', pay = card ? 'cartao' : v.pay, cd = cardOf(card), desc = v.desc.trim();
-      if (!desc || isNaN(c)) { alert('Informe descrição e valor.'); return false; }
-      if (n < 1 || n > 120 || (n > 1 && v.type === 'in')) { alert('Parcelas: de 1 a 120, e só para despesas.'); return false; }
-      if (v.fixo && (v.type === 'in' || n > 1)) { alert('Gasto fixo é só para despesas à vista.'); return false; }
-      if (nw && v.part && (isNaN(part) || part < 0 || part > c)) { alert('O já recebido/pago não pode passar do valor total.'); return false; }
-      if (n > 1 && part) { alert('Parcelado: deixe o “já recebido/pago” vazio e marque a situação.'); return false; }
-      const base = { type: v.type, cat: v.cat.trim(), ...(pay && { pay }), ...(card && { card }) }, due1 = v.due || (cd ? Calc.cardDue(v.date, cd.best, cd.due) : '');
+    { k: 'type', label: '', options: [['out', 'Gastei'], ['in', 'Ganhei']], value: t.type, seg: true },
+    { k: 'val', label: 'Quanto?', value: t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00', big: true, focus: nw },
+    { k: 'desc', label: 'Com o quê?', value: t.desc, ph: 'ex.: mercado, aluguel' },
+    { k: 'cat', label: 'Categoria', value: t.cat, list: catList(), chips: topCats().slice(0, 8), ph: 'toque abaixo ou digite' },
+    ...(t.fixedId || t.group ? [] : [{ k: 'rep', label: 'Se repete?', options: [['', 'Só uma vez'], ...(nw ? [['parc', 'Parcelado']] : []), ['fixo', 'Todo mês']], value: '', seg: true }]),
+    ...(nw ? [{ k: 'n', label: 'Em quantas vezes? (o valor acima é o total)', type: 'number', value: 2 }] : []),
+    { k: 'status', label: 'Já pagou?', options: [['pago', 'Já paguei'], ['aberto', 'Vou pagar']], value: t.status, seg: true },
+    { k: 'pm', label: 'Como?', options: PM, value: pm, seg: true },
+    { k: 'date', label: 'Quando?', type: 'date', value: (t.status === 'aberto' && !t.card && t.due) || t.date },
+    ...(nw ? [{ det: 'Paguei só uma parte' }, { k: 'part', label: 'Quanto já foi (R$)', value: '', mode: 'decimal', ph: '0,00' }] : [])],
+    v => { const c = parseBRL(v.val), part = v.part ? parseBRL(v.part) : 0, out = v.type === 'out', parc = out && v.rep === 'parc', n = parc ? Math.round(+v.n || 0) : 1;
+      const card = out && v.pm.startsWith('card:') ? v.pm.slice(5) : '', pay = card ? 'cartao' : out ? v.pm : '', cd = cardOf(card), desc = v.desc.trim(), fixo = out && v.rep === 'fixo';
+      if (!desc || isNaN(c)) { alert('Informe o valor e com o que foi.'); return false; }
+      if (parc && (n < 2 || n > 120)) { alert('Parcelado: de 2 a 120 vezes.'); return false; }
+      if (nw && v.part && (isNaN(part) || part < 0 || part > c)) { alert('O que já foi não pode passar do valor total.'); return false; }
+      if (n > 1 && part) { alert('Parcelado: deixe “paguei só uma parte” vazio.'); return false; }
+      const base = { type: v.type, cat: v.cat.trim(), ...(pay && { pay }), ...(card && { card }) };
+      const due1 = cd ? Calc.cardDue(v.date, cd.best, cd.due) : v.status === 'aberto' ? v.date : t.due || '';   // a pagar: a data é o vencimento
       if (n > 1) { const g = uid(); S.installments.push({ id: g, desc, total: c, n });          // a 1ª parcela segue a situação escolhida; as demais ficam em aberto
-        const ps = Calc.installments(c, n, v.date), dues = v.due ? Calc.installments(c, n, v.due).map(p => p.date) : cd ? ps.map(p => Calc.cardDue(p.date, cd.best, cd.due)) : null;   // cada parcela vence na sua fatura
-        for (const p of ps) S.tx.push({ id: uid(), group: g, date: p.date, desc: `${desc} (${p.k}/${n})`, cents: p.cents, status: p.k === 1 ? v.status : 'aberto', src: 'parcela', ...base, ...(dues && { due: dues[p.k - 1] }) });
+        for (const p of Calc.installments(c, n, v.date)) S.tx.push({ id: uid(), group: g, date: p.date, desc: `${desc} (${p.k}/${n})`, cents: p.cents, status: p.k === 1 ? v.status : 'aberto', src: 'parcela', ...base, due: cd ? Calc.cardDue(p.date, cd.best, cd.due) : p.date });
         save(); return; }
       delete t.pay; delete t.card; delete t.due; if (t.cents !== c || v.status !== t.status) delete t.got; Object.assign(t, base, { desc, cents: c, date: v.date, status: v.status }, due1 && { due: due1 });
       if (nw && part > 0 && part < c) { t.got = part; t.status = 'aberto'; } else if (nw && part >= c && c > 0) t.status = 'pago';   // só uma parte: a linha fica cheia, com o que já entrou
       else if (t.status === 'pago') delete t.got;
-      if (nw) S.tx.push(t); if (v.fixo && !t.fixedId) makeFixed(t); save(); },
+      if (nw) S.tx.push(t); if (fixo && !t.fixedId) makeFixed(t); save(); },
     nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { const i = S.tx.findIndex(x => x.id === t.id), was = !!t.key && (S.exclusions || []).includes(t.key);   // sem confirm(): o celular pode bloquear a janelinha; exclui e deixa Desfazer
       S.tx.splice(i, 1); Inbox.forget(S, t); save(); offerUndo(null, 'Lançamento excluído', 15000);
       undo.fn = () => { S.tx.splice(Math.min(i, S.tx.length), 0, t); if (t.key && !was) S.exclusions = S.exclusions.filter(k => k !== t.key); }; } }]);
+  tidyTx();
 }
 // ---------- assistente: frase ou voz -> lançamentos (sempre confirma antes de gravar) ----------
 let iaNote = '', iaBusy = false;
