@@ -17,7 +17,7 @@ const Assist = (() => {
     for (const [i, n] of names.entries()) if (first[i].length >= 2 && first.filter(f => f === first[i]).length === 1 && has(first[i])) return { name: n, re: first[i] };
     return null;
   }
-  function one(text, today, S, cards) {
+  function one(text, today, S, cards, cats) {
     const orig = ' ' + text + ' ', low = orig.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     let o = orig, l = low; const cut = (re, f) => { const m = re.exec(l); if (!m) return null; const sp = ' '.repeat(m[0].length); l = l.slice(0, m.index) + sp + l.slice(m.index + m[0].length); o = o.slice(0, m.index) + sp + o.slice(m.index + m[0].length); return f ? f(m) : m; };
     const it = { type: 'out', desc: '', cents: 0, cat: '', date: today, pay: '', card: '', n: 1, status: 'pago', due: '' };
@@ -41,7 +41,7 @@ const Assist = (() => {
     else it.status = /\b(vou receber|a receber|previst)/.test(l) ? 'aberto' : 'pago';
     const words = o.split(/\s+/).filter(Boolean).filter(w => !STOP.has(w.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9$]/g, '')));
     it.desc = words.join(' ').replace(/[.,;:!?]+$/g, '').trim(); it.desc = it.desc ? it.desc.charAt(0).toUpperCase() + it.desc.slice(1) : (it.type === 'in' ? 'Receita' : 'Gasto');
-    it.cat = R.kw(text) || (S ? R.suggest(R.learned(S), it.desc) : '') || '';
+    it.cat = R.guess(S, it.desc, cats) || R.kw(text, cats);
     return it;
   }
   // Separa vários lançamentos numa frase só ("mercado 80 e uber 20"): só divide onde cada pedaço tem número
@@ -51,7 +51,7 @@ const Assist = (() => {
     if (buf && out.length) out[out.length - 1] += ' e ' + buf;
     return out;
   }
-  const parse = (text, ctx) => split(String(text).slice(0, 600)).map(t => one(t, ctx.today, ctx.S, ctx.cards)).filter(Boolean);
+  const parse = (text, ctx) => split(String(text).slice(0, 600)).map(t => one(t, ctx.today, ctx.S, ctx.cards, ctx.cats)).filter(Boolean);
   // Resposta do modelo (não confiável): valida cada campo; o que não passa vira vazio ou descarta o item.
   function fromAI(itens, ctx) {
     if (!Array.isArray(itens)) return [];

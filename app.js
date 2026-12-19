@@ -87,6 +87,10 @@ function form(title, fields, onSave, extra = [], ok = 'Salvar') {
     if (d.seg != null) { const g = b.parentElement; fm[g.dataset.for].value = d.seg; g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }
     else if (d.chip != null) { const g = b.parentElement, i = fm[g.dataset.for]; i.value = i.value === d.chip ? '' : d.chip; g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.chip === i.value)); }
     else if (d.x === 'c') close(); else if (d.x != null) { extra[d.x].fn(vals()); close(); } };
+  // Categoria automática enquanto digita o nome; se a pessoa escolher uma, não mexe mais.
+  if (fm.desc && fm.cat) { let auto = !fm.cat.value; const meu = e => { if (e.target === fm.cat || e.target.closest?.('[data-chip]')) auto = false; };
+    fm.addEventListener('click', meu); fm.cat.addEventListener('input', meu);
+    fm.desc.addEventListener('input', () => { if (!auto) return; fm.cat.value = Inbox.guess(S, fm.desc.value, catList()); fm.querySelectorAll('[data-chip]').forEach(x => x.classList.toggle('on', x.dataset.chip === fm.cat.value)); }); }
   m.querySelector('[autofocus]')?.focus();
 }
 const close = () => { $('#modal').hidden = true; render(); };
@@ -198,7 +202,7 @@ function addAssist(it) {
 }
 async function assistRun(text) {
   text = text.trim(); if (!text || iaBusy) return;
-  const ctx = { today, S, cards: cardNames() }; let itens = [], how = 'simples';
+  const ctx = { today, S, cards: cardNames(), cats: catList() }; let itens = [], how = 'simples';
   if (db && sbc) {
     iaBusy = true; iaNote = 'Entendendo…'; render();
     try { const { data, error } = await sbc.functions.invoke('lancar-ia', { body: { texto: text, hoje: today, categorias: catList() } });
@@ -208,7 +212,7 @@ async function assistRun(text) {
   if (!itens.length) itens = Assist.parse(text, ctx);
   iaNote = ''; render(); if (!itens.length) return alert('Não achei um valor nessa frase. Ex.: “gastei 45,90 no mercado”.');
   const cm = Assist.matchCard(text, cardNames());
-  itens.forEach(it => { if (!it.cat) it.cat = Inbox.kw(it.desc) || ''; if (cm && !it.card) { it.card = cm.name; it.pay = 'cartao'; }
+  itens.forEach(it => { if (!it.cat) it.cat = Inbox.guess(S, it.desc, catList()); if (cm && !it.card) { it.card = cm.name; it.pay = 'cartao'; }
     const cd = cardOf(it.card); if (cd && !it.due) it.due = Calc.cardDue(it.date, cd.best, cd.due); });
   const line = it => `<b>${esc(it.desc)}</b> · ${fmt(it.cents)}${it.n > 1 ? ` em ${it.n}x` : ''}<br><span class="mut">${it.type === 'in' ? 'receita' : 'despesa'} · ${it.cat ? esc(it.cat) : 'sem categoria'} · ${it.date.slice(8)}/${it.date.slice(5, 7)}${it.pay ? ' · ' + esc(payTxt(it)) : ''}${it.due ? ' · ' + venc(it) : ''} · ${it.status === 'pago' ? (it.type === 'in' ? 'recebido' : 'pago') : 'em aberto'}</span>`;
   form('Confirmar', [...itens.map(it => ({ p: line(it) })), { p: how === 'IA' ? 'Entendido com IA.' : 'Modo simples (sem IA). Confira os dados.' }],

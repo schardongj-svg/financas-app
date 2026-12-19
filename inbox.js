@@ -63,14 +63,57 @@ const Inbox = {
     'Housing': 'Moradia', 'Proceeds interests and dividends': 'Rendimentos' },
   // Isto não é gasto nem ganho de verdade: some em dobro se entrar (fatura já tem cada compra, transferência própria, CDB)
   SKIP: { 'Credit card payment': 'pagamento de fatura (as compras do cartão já entram)', 'Same person transfer': 'transferência entre contas suas', 'Fixed income': 'aplicação ou resgate de CDB' },
-  // Palavras que dizem a categoria (palavra inteira; as de 5+ letras também valem como começo: "supermercado"). Só o que é claro; o resto fica para você.
-  KW: { 'Saúde': 'interblu consulta dentista medico exame', 'Compras': 'mercadolivre aliexpress amazon shopee', 'Moradia': 'aluguel condominio iptu gas', 'Energia': 'luz energia', 'Telefone e internet': 'internet vivo claro tim', 'Assinaturas': 'spotify apple netflix youtube disney',
-    'Bem-estar': 'academia', 'Farmácia': 'anticoncepcional farmacia drogaria', 'Mercado': 'comida mercado supermercado sams cesta padaria feira acougue hortifruti', 'Transporte': 'uber taxi onibus metro', 'Restaurantes': 'restaurante lanche pizza almoco jantar cafe sorvete', 'Roupas': 'roupa roupas',
-    'Combustível': 'combustivel gasolina posto', 'Impostos': 'inss darf imposto', 'Serviços': 'contabilidade', 'Carro': 'carro', 'Seguros': 'seguro', 'Delivery': 'ifood',
-    'Presentes': 'presente', 'Investimento': 'guardar poupanca' },
-  kw(desc) {
-    const tk = Inbox.norm(desc).split(' ');
-    for (const [cat, ws] of Object.entries(Inbox.KW)) if (ws.split(' ').some(w => tk.some(t => t === w || (w.length >= 5 && t.startsWith(w))))) return cat;
+  // Palavras que dizem a categoria. A chave lista nomes possíveis: vale o primeiro que existir nas categorias do usuário.
+  // Palavra inteira; as de 5+ letras também valem como começo ("supermercado"). Ganha a palavra mais longa ("mercado livre" antes de "mercado").
+  KW: {
+    'Saúde': 'interblu unimed consulta dentista medico medica exame hospital clinica lente oculos psicologo psicologa terapia fisioterapia vacina laboratorio',
+    'Farmácia|Saúde': 'farmacia drogaria remedio remedios anticoncepcional vitamina panvel drogasil',
+    'Moradia|Casa': 'aluguel condominio iptu gas diarista faxina movel moveis conserto encanador eletricista samae casan',
+    'Energia|Moradia|Casa': 'luz energia celesc copel',
+    'Telefone e internet|Assinaturas': 'internet vivo claro tim celular telefone recarga',
+    'Assinaturas': 'spotify apple netflix youtube disney prime icloud hbo globoplay deezer chatgpt claude assinatura mensalidade',
+    'Bem-estar|Saúde': 'academia pilates crossfit natacao massagem salao cabelo barbeiro barbearia manicure unha estetica perfume cosmetico',
+    'Mercado|Alimentação': 'mercado supermercado sams cesta feira acougue hortifruti atacadao atacado fort angeloni bistek giassi komprao',
+    'Alimentação|Mercado': 'comida padaria pao marmita leite carne fruta',
+    'Restaurantes|Alimentação': 'restaurante lanche lanchonete pizza pizzaria almoco jantar cafe sorvete hamburguer burger sushi churrasco churrascaria cerveja bar mcdonalds acai pastel',
+    'Delivery|Restaurantes|Alimentação': 'ifood delivery rappi tele entrega',
+    'Combustível|Carro': 'combustivel gasolina etanol diesel posto abastecimento abasteci',
+    'Carro': 'carro oficina mecanico pneu ipva licenciamento lavacao revisao oleo seguro detran multa',
+    'Estacionamento|Carro': 'estacionamento',
+    'Pedágio|Carro': 'pedagio sem parar',
+    'Transporte|Carro': 'uber taxi onibus metro 99',
+    'Roupas|Compras': 'roupa roupas camisa camiseta calca vestido tenis sapato sandalia renner riachuelo',
+    'Compras': 'mercadolivre mercado livre aliexpress amazon shopee magalu shein havan',
+    'Presentes': 'presente aniversario lembrancinha',
+    'Impostos': 'inss darf imposto taxa das mei tributo',
+    'Serviços': 'contabilidade contador cartorio advogado servico',
+    'Seguros|Carro': 'seguro',
+    'Loteria': 'loteria mega sena aposta',
+    'Investimento': 'guardar poupanca cdb reserva investimento aporte tesouro bitcoin btc',
+    'Livros|Outros': 'livro livros curso faculdade escola material',
+    'Outros': 'violao instrumento encordoamento corda brinquedo pet racao veterinario',
+  },
+  kw(desc, cats) {
+    const n = Inbox.norm(desc), tk = n.split(' ');
+    let best = '', len = 0;
+    for (const [names, ws] of Object.entries(Inbox.KW)) {
+      const cat = cats?.length ? names.split('|').find(c => cats.includes(c)) : names.split('|')[0]; if (!cat) continue;
+      for (const w of ws.split(' ')) if (w.length > len && tk.some(t => t === w || (w.length >= 5 && t.startsWith(w)))) { best = cat; len = w.length; }
+      for (const f of ['mercado livre', 'sem parar', 'mega sena']) if (ws.includes(f) && ` ${n} `.includes(` ${f} `) && f.length > len) { best = cat; len = f.length; }
+    }
+    return best;
+  },
+  // Palpite, do mais certo para o menos: 1) a categoria dita na frase; 2) o que você já usou com o mesmo nome; 3) as palavras acima; 4) uma palavra que você sempre pôs na mesma categoria.
+  guess(S, desc, cats = []) {
+    const base = s => Inbox.norm(String(s ?? '').replace(/\(\d+\/\d+\)/, '')), n = base(desc); if (!n) return '';
+    const dita = cats.find(c => ` ${n} `.includes(` categoria ${Inbox.norm(c)} `)); if (dita) return dita;
+    const hist = (S?.tx || []).filter(t => t.cat && (!cats.length || cats.includes(t.cat)));
+    for (let i = hist.length - 1; i >= 0; i--) if (base(hist[i].desc) === n) return hist[i].cat;
+    const k = Inbox.kw(n, cats); if (k) return k;
+    const fraco = new Set(['para', 'parcela', 'conta', 'pagamento', 'compra', 'mensal', 'gasto', 'gastos', 'loja']);
+    for (const w of n.split(' ').filter(w => w.length >= 4 && !fraco.has(w))) {
+      const c = new Set(hist.filter(t => base(t.desc).split(' ').includes(w)).map(t => t.cat)); if (c.size === 1) return [...c][0];
+    }
     return '';
   },
   learned(S) { const l = {}; S.tx.forEach(t => { if (t.cat) l[Inbox.norm(t.desc).split(' ').slice(0, 3).join(' ')] = t.cat; }); return l; },
