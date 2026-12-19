@@ -83,7 +83,7 @@ option{background:var(--c-solid);color:var(--c-text)}
 #lock .fp{width:96px;height:96px;margin:auto;border-radius:50%;padding:0;display:grid;place-items:center;box-shadow:var(--glow)}#lock .fp svg{width:58px;height:58px;fill:none;stroke:currentColor;stroke-width:26;stroke-linecap:round;stroke-linejoin:round}
 @supports not (backdrop-filter:blur(1px)){.card,nav,#modal form,.toast{background:var(--c-solid)}}
 /* formulário de lançamento para o celular */
-.seg,.chips{display:flex;flex-wrap:wrap;gap:var(--s-2)}.chips{max-height:132px;overflow:auto;margin-top:var(--s-2)}
+.seg,.chips{display:flex;flex-wrap:wrap;gap:var(--s-2)}.chips{margin-top:var(--s-2)}
 .seg button,.chips button{min-height:40px;padding:0 var(--s-4)}.chips button{min-height:34px;padding:0 var(--s-3);font-size:13px}
 .seg button.on,.chips button.on{background:var(--g-accent);color:var(--c-on-accent);border-color:transparent;box-shadow:var(--glow)}
 input.bigin{font:var(--t-hero);min-height:64px;letter-spacing:-.02em}

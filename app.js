@@ -100,7 +100,7 @@ const payTxt = t => (t.pay ? (t.pay === 'cartao' && t.card ? `cartão ${t.card}`
 const CATS = ['Assinaturas', 'Bem-estar', 'Carro', 'Combustível', 'Compras', 'Delivery', 'Energia', 'Escritório', 'Estacionamento', 'Farmácia', 'Impostos', 'Investimento', 'Livros', 'Loteria', 'Mercado', 'Moradia', 'Outros', 'Pedágio', 'Presentes', 'Receita', 'Restaurantes', 'Roupas', 'Saúde', 'Seguros', 'Serviços', 'Telefone e internet'];
 const catList = () => [...new Set([...(S.cats || []), ...S.tx.map(t => t.cat), ...S.fixed.map(f => f.cat)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
 const cardNames = () => (S.cards || []).map(c => c.name), cardOf = n => (S.cards || []).find(c => c.name === n);
-const topCats = () => { const n = {}; S.tx.forEach(x => x.cat && (n[x.cat] = (n[x.cat] || 0) + 1)); return catList().sort((a, b) => (n[b] || 0) - (n[a] || 0)).slice(0, 14); };
+const topCats = () => { const n = {}; S.tx.forEach(x => x.cat && (n[x.cat] = (n[x.cat] || 0) + 1)); return catList().sort((a, b) => (n[b] || 0) - (n[a] || 0)); };
 // transforma uma linha (avulsa ou de um fixo) em parcelada: `faltam` conta a própria linha; o valor é o de cada parcela
 function parcelar(t, faltam) {
   const g = uid(), f = S.fixed.find(x => x.id === t.fixedId);
@@ -158,7 +158,7 @@ function txForm(t, preset) {
     { k: 'type', label: '', options: [['out', 'Gastei'], ['in', 'Ganhei']], value: t.type, seg: true },
     { k: 'val', label: 'Quanto?', value: t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00', big: true, focus: nw },
     { k: 'desc', label: 'Com o quê?', value: t.desc, ph: 'ex.: mercado, aluguel' },
-    { k: 'cat', label: 'Categoria', value: t.cat, list: catList(), chips: topCats().slice(0, 8), ph: 'toque abaixo ou digite' },
+    { k: 'cat', label: 'Categoria', value: t.cat, list: catList(), chips: topCats(), ph: 'toque abaixo ou digite' },
     ...(t.fixedId || t.group ? [] : [{ k: 'rep', label: 'Se repete?', options: [['', 'Só uma vez'], ['parc', 'Parcelado'], ['fixo', 'Todo mês']], value: '', seg: true }]),
     { k: 'n', label: nw ? 'Em quantas vezes? (o valor acima é o total)' : 'Quantas parcelas faltam, contando esta? (o valor acima é o de cada uma)', type: 'number', value: 2 },
     { k: 'status', label: 'Já pagou?', options: [['pago', 'Já paguei'], ['aberto', 'Vou pagar']], value: t.status, seg: true },
