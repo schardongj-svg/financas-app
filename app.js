@@ -104,7 +104,8 @@ const topCats = () => { const n = {}; S.tx.forEach(x => x.cat && (n[x.cat] = (n[
 function makeFixed(t) {                                        // "repetir todo mês": cria o modelo e já põe nos meses seguintes que estiverem abertos
   const f = { id: uid(), desc: t.desc, cents: t.cents || null, day: Math.min(28, +t.date.slice(8) || 1), cat: t.cat || '' };
   S.fixed.push(f); t.fixedId = f.id; t.src = 'fixo';
-  new Set(S.tx.filter(x => x.src === 'fixo' && x.date.slice(0, 7) > t.date.slice(0, 7)).map(x => x.date.slice(0, 7))).forEach(m => addFixed(m, f));
+  for (const m of nextMons()) if (m <= t.date.slice(0, 7)) (S.exclusions ||= []).push(`fx:${f.id}:${m}`);   // não repete antes do mês em que começa
+  fillFixed();
 }
 function txForm(t, preset) {
   const nw = !t;
@@ -120,8 +121,8 @@ function txForm(t, preset) {
     ...(t.fixedId ? [] : [{ k: 'fixo', label: 'Repetir todo mês (gasto fixo)', value: false, tg: true }]),
     { k: 'date', label: 'Data', type: 'date', value: t.date },
     { k: 'due', label: 'Vencimento (opcional)', type: 'date', value: t.due || '' },
-    { det: 'Mais detalhes (parcelas, pagamento parcial)' },
     ...(nw ? [{ k: 'n', label: 'Parcelas (1 = à vista) — o valor acima é o total', type: 'number', value: 1 }] : []),
+    { det: 'Pagamento parcial' },
     ...(nw ? [{ k: 'part', label: 'Já recebido / pago (R$) — só se foi uma parte', value: '', mode: 'decimal', ph: '0,00' }] : [])],
     v => { const c = parseBRL(v.val), part = v.part ? parseBRL(v.part) : 0, n = nw ? Math.round(+v.n || 1) : 1, card = v.card || '', pay = card ? 'cartao' : v.pay, cd = cardOf(card), desc = v.desc.trim();
       if (!desc || isNaN(c)) { alert('Informe descrição e valor.'); return false; }
@@ -209,18 +210,22 @@ const monSel = () => { const ms = [...new Set([...S.tx.map(t => t.date.slice(0, 
 // Fixo do mês: o valor vem do padrão; se o fixo é variável, usa o último valor conhecido como estimativa (você ajusta só naquele mês).
 function addFixed(m, only) {
   let n = 0;
-  for (const f of only ? [only] : S.fixed) if (!S.tx.some(t => t.fixedId === f.id && t.date.startsWith(m))) {
+  for (const f of only ? [only] : S.fixed) if (!S.tx.some(t => t.date.startsWith(m) && (t.fixedId === f.id || t.desc.trim().toLowerCase() === f.desc.trim().toLowerCase()))) {
     const last = [...S.tx].filter(t => t.fixedId === f.id && t.cents).sort((x, y) => y.date.localeCompare(x.date))[0]?.cents, d = `${m}-${String(f.day || 1).padStart(2, '0')}`;
-    S.tx.push({ id: uid(), fixedId: f.id, date: d, due: d, type: 'out', desc: f.desc, cents: f.cents ?? last ?? 0, status: 'aberto', cat: f.cat || '', src: 'fixo' }); n++;
+    S.tx.push({ id: f.id.slice(0, 30) + m.replace('-', ''), fixedId: f.id, date: d, due: d, type: 'out', desc: f.desc, cents: f.cents ?? last ?? 0, status: 'aberto', cat: f.cat || '', src: 'fixo' }); n++;
   }
   return n;
 }
-// Abre o mês de hoje em diante já com os fixos, uma vez só: o mês fica marcado (em S.exclusions, que já sobe para a nuvem) e apagar tudo depois não os gera de novo.
-const markFixed = m => { S.exclusions ||= []; if (!S.exclusions.includes('fixos:' + m)) S.exclusions.push('fixos:' + m); };
-const ensureFixed = () => { if (mon < today.slice(0, 7) || !S.fixed.length || (S.exclusions || []).includes('fixos:' + mon)) return;
-  const has = S.tx.some(t => t.src === 'fixo' && t.date.startsWith(mon)); markFixed(mon); if (!has) addFixed(mon); save(); };
+// Os fixos entram sozinhos nos próximos meses do seletor, uma vez por fixo e por mês (marcado em S.exclusions, que sobe para a nuvem): linha apagada não volta.
+// O mês atual não é preenchido aqui (só ao criar um fixo), para não encher de "vencido" um mês já em andamento.
+function fillFixed() {
+  if (booting) return;
+  const done = new Set(S.exclusions ||= []); let mudou = false;
+  for (const m of nextMons().slice(1)) for (const f of S.fixed) if (!done.has(`fx:${f.id}:${m}`)) { addFixed(m, f); S.exclusions.push(`fx:${f.id}:${m}`); mudou = true; }
+  if (mudou) save();
+}
 function genFixed() {
-  const n = addFixed(mon); markFixed(mon); save();
+  const n = addFixed(mon); save();
   alert(n ? `${n} fixo${n === 1 ? '' : 's'} gerado${n === 1 ? '' : 's'} em ${monLabel(mon)}. Toque na linha para ajustar o valor só deste mês.` : 'Todos os fixos já estão neste mês.'); render();
 }
 function fixoForm(t) {                                         // toque num fixo: valor só deste mês (e, se quiser, dos próximos)
@@ -242,8 +247,14 @@ function fixedForm(f) {
     { k: 'desc', label: 'Descrição', value: f.desc }, { k: 'val', label: 'Valor (R$) — vazio se variável', value: f.cents ? (f.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal' },
     { k: 'day', label: 'Dia do vencimento', type: 'number', value: f.day }, { k: 'cat', label: 'Categoria', value: f.cat, list: catList() }],
     v => { if (!v.desc.trim()) return false; const c = parseBRL(v.val);
-      Object.assign(f, { desc: v.desc.trim(), cents: isNaN(c) ? null : c, day: Math.min(28, Math.max(1, +v.day || 1)), cat: v.cat.trim() }); if (nw) S.fixed.push(f); save(); },
-    nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { S.fixed = S.fixed.filter(x => x.id !== f.id); save(); } }]);
+      const antes = { ...f };
+      Object.assign(f, { desc: v.desc.trim(), cents: isNaN(c) ? null : c, day: Math.min(28, Math.max(1, +v.day || 1)), cat: v.cat.trim() });
+      if (nw) { S.fixed.push(f); addFixed(today.slice(0, 7), f); fillFixed(); }
+      else for (const t of S.tx) if (t.fixedId === f.id && t.status === 'aberto' && !t.got && t.date.slice(0, 7) >= today.slice(0, 7)) {
+        t.desc = f.desc; t.cat = f.cat; if (f.cents && f.cents !== antes.cents) t.cents = f.cents;
+        if (f.day !== antes.day) t.date = t.due = `${t.date.slice(0, 8)}${String(f.day).padStart(2, '0')}`; }
+      save(); },
+    nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { S.fixed = S.fixed.filter(x => x.id !== f.id); S.tx = S.tx.filter(t => !(t.fixedId === f.id && t.status === 'aberto' && t.date.slice(0, 7) > today.slice(0, 7))); save(); } }]);
 }
 function instForm() {
   form('Compra parcelada', [{ k: 'desc', label: 'Descrição' }, { k: 'val', label: 'Valor total (R$)', mode: 'decimal' },
@@ -365,7 +376,7 @@ function gotForm(t) {                                         // toque numa linh
     [{ label: inn ? 'Recebi tudo' : 'Paguei tudo', fn: () => { t.status = 'pago'; delete t.got; save(); } }, { label: 'Editar lançamento', fn: () => setTimeout(() => txForm(t), 0) }]);
 }
 function resumoPane() {
-  ensureFixed();
+  fillFixed();
   const t = planMon(mon).sort((a, b) => (a.status === b.status ? 0 : a.status === 'aberto' ? -1 : 1) || (a.due || a.date).localeCompare(b.due || b.date) || a.desc.localeCompare(b.desc)), m = Calc.month(t);
   const ins = t.filter(x => x.type === 'in'), outs = t.filter(x => x.type === 'out' && !Calc.isSave(x)), fxs = outs.filter(x => x.fixedId), outros = outs.filter(x => !x.fixedId), sv = t.filter(x => x.type === 'out' && Calc.isSave(x));
   const bank = inMon(mon).filter(x => x.src === 'openfinance' && x.type === 'out'), pct = m.outTot ? Math.round(m.outPaid / m.outTot * 100) : 0, list = (r, e) => r.map(sheetRow).join('') || `<span class="mut">${e}</span>`;
