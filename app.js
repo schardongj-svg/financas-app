@@ -116,12 +116,14 @@ function parcelarForm(t) {
 function instEdit(g) {
   const rows = S.tx.filter(t => t.group === g.id), ab = rows.filter(t => t.status !== 'pago').sort((a, b) => a.date.localeCompare(b.date)), soma = ab.reduce((a, t) => a + t.cents, 0);
   const money = c => (c / 100).toFixed(2).replace('.', ','), acerta = () => { const r = S.tx.filter(t => t.group === g.id); Object.assign(g, { n: r.length || 1, total: r.reduce((a, t) => a + t.cents, 0) }); save(); };
+  const poeCat = v => S.tx.forEach(t => { if (t.group === g.id) t.cat = v.cat.trim(); });
   form(esc(g.desc), [{ p: ab.length ? `Faltam ${ab.length} parcelas · ${fmt(soma)}` : 'Tudo pago.' },
+    catField(rows[0]?.cat),
     { k: 'val', label: 'Valor de cada parcela que falta', value: ab[0] ? money(ab[0].cents) : '', mode: 'decimal' }, { k: 'n', label: 'Quantas faltam', type: 'number', value: ab.length },
     ...(ab.length ? [{ k: 'quit', label: 'Se for quitar: quanto pagou (vazio = a soma do que falta)', value: '', mode: 'decimal', ph: money(soma) }] : [])],
     v => { const c = parseBRL(v.val), n = Math.round(+v.n); if (!rows.length) return true; if (!(n >= 0 && n <= 120) || (n && !(c > 0))) { alert('Confira o valor e a quantidade.'); return false; }
-      S.tx = Calc.reparcel(S.tx, g.id, c || 0, n, uid); acerta(); },
-    ab.length ? [{ label: 'Quitei o restante', fn: v => { const q = v.quit.trim() ? parseBRL(v.quit) : soma; S.tx = Calc.payoff(S.tx, g.id, isNaN(q) ? soma : q, today, uid); acerta(); } }] : []);
+      poeCat(v); S.tx = Calc.reparcel(S.tx, g.id, c || 0, n, uid); acerta(); },
+    ab.length ? [{ label: 'Quitei o restante', fn: v => { poeCat(v); const q = v.quit.trim() ? parseBRL(v.quit) : soma; S.tx = Calc.payoff(S.tx, g.id, isNaN(q) ? soma : q, today, uid); acerta(); } }] : []);
 }
 // esconde o que não se aplica e troca as perguntas conforme a escolha
 function tidyTx() {
@@ -138,6 +140,7 @@ function tidyTx() {
   };
   fm.addEventListener('click', upd); upd();
 }
+const catField = value => ({ k: 'cat', label: 'Categoria', value: value || '', list: catList(), chips: catList(), ph: 'toque abaixo ou digite' });
 function makeFixed(t) {                                        // "repetir todo mês": cria o modelo e já põe nos meses seguintes que estiverem abertos
   const f = { id: uid(), desc: t.desc, cents: t.cents || null, day: Math.min(28, +(t.due || t.date).slice(8) || 1), cat: t.cat || '' };
   const ja = S.fixed.find(x => x.desc.trim().toLowerCase() === t.desc.trim().toLowerCase());
@@ -297,11 +300,13 @@ function fixoForm(t) {                                         // toque num fixo
   const f = S.fixed.find(x => x.id === t.fixedId), padrao = f ? (f.cents ? fmt(f.cents) : 'variável') : '—';
   const apply = v => { const c = v.val.trim() ? parseBRL(v.val) : t.cents; if (isNaN(c) || c < 0) return false; t.cents = c; delete t.got;
     const after = t.date; if (v.due) t.due = v.due;
+    const cat = v.cat.trim(); if (cat !== (t.cat || '')) { if (f) f.cat = cat; S.tx.forEach(x => { if (x === t || (f && x.fixedId === f.id)) x.cat = cat; }); }
     if (v.rem && f) { const day = Math.min(28, +(v.due || t.date).slice(8)), dd = String(day).padStart(2, '0'); f.day = day; if (c) f.cents = c;
       S.tx.forEach(x => { if (x.fixedId === f.id && x.date > after && x.status === 'aberto') { if (c) x.cents = c; x.date = x.due = `${x.date.slice(0, 8)}${dd}`; } }); } return true; };
   form(esc(t.desc), [{ p: `${monLabel(t.date.slice(0, 7))} · valor padrão: ${padrao}${t.cents ? '' : '<br><b>Informe o valor deste mês.</b>'}` },
     { k: 'val', label: 'Valor deste mês (R$)', value: t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00' },
     { k: 'due', label: 'Vence em', type: 'date', value: t.due || t.date },
+    catField(t.cat),
     { k: 'rem', label: 'Repetir este valor e este dia nos próximos meses', type: 'checkbox', value: false }],
     v => { if (!apply(v)) { alert('Informe um valor válido.'); return false; } save(); },
     [{ label: t.status === 'pago' ? 'Reabrir' : 'Paguei', fn: v => { if (t.status === 'pago') t.status = 'aberto'; else if (apply(v)) t.status = 'pago'; save(); } }, { label: 'É parcelado', fn: v => { apply(v); save(); setTimeout(() => parcelarForm(t), 0); } }, { label: 'Mais opções', fn: () => setTimeout(() => txForm(t), 0) }]);
@@ -310,11 +315,12 @@ function fixedForm(f) {
   const nw = !f; f = f || { id: uid(), desc: '', cents: null, day: 1, cat: '' };
   form(nw ? 'Novo gasto fixo' : 'Editar fixo', [
     { k: 'desc', label: 'Descrição', value: f.desc }, { k: 'val', label: 'Valor (R$) — vazio se variável', value: f.cents ? (f.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal' },
-    { k: 'day', label: 'Dia do vencimento', type: 'number', value: f.day }, { k: 'cat', label: 'Categoria', value: f.cat, list: catList() },
+    { k: 'day', label: 'Dia do vencimento', type: 'number', value: f.day }, catField(f.cat),
     ...(nw ? [] : [{ k: 'from', label: 'Mudança vale a partir de', options: nextMons().map(m => [m, monLabel(m)]), value: today.slice(0, 7) }])],
     v => { if (!v.desc.trim()) return false; const c = parseBRL(v.val);
       const antes = { ...f };
       Object.assign(f, { desc: v.desc.trim(), cents: isNaN(c) ? null : c, day: Math.min(28, Math.max(1, +v.day || 1)), cat: v.cat.trim() });
+      if (f.cat !== antes.cat) S.tx.forEach(t => { if (t.fixedId === f.id) t.cat = f.cat; });   // categoria vale para todos os meses, pagos também
       if (nw) { S.fixed.push(f); addFixed(today.slice(0, 7), f); fillFixed(); }
       else for (const t of S.tx) if (t.fixedId === f.id && t.status === 'aberto' && !t.got && t.date.slice(0, 7) >= v.from) {
         t.desc = f.desc; t.cat = f.cat; if (f.cents && f.cents !== antes.cents) t.cents = f.cents;
@@ -324,7 +330,7 @@ function fixedForm(f) {
 }
 function instForm() {
   form('Compra parcelada', [{ k: 'desc', label: 'Descrição' }, { k: 'val', label: 'Valor total (R$)', mode: 'decimal' },
-    { k: 'n', label: 'Nº de parcelas', type: 'number', value: 3 }, { k: 'date', label: 'Data da 1ª parcela', type: 'date', value: today }, { k: 'cat', label: 'Categoria / cartão' }],
+    { k: 'n', label: 'Nº de parcelas', type: 'number', value: 3 }, { k: 'date', label: 'Data da 1ª parcela', type: 'date', value: today }, catField('')],
     v => { const c = parseBRL(v.val), n = Math.round(+v.n); if (!v.desc.trim() || isNaN(c) || n < 1 || n > 120) { alert('Confira descrição, valor e parcelas (1 a 120).'); return false; }
       const g = uid(); S.installments.push({ id: g, desc: v.desc.trim(), total: c, n });
       for (const p of Calc.installments(c, n, v.date)) S.tx.push({ id: uid(), group: g, date: p.date, type: 'out', desc: `${v.desc.trim()} (${p.k}/${n})`, cents: p.cents, status: 'aberto', cat: v.cat.trim(), src: 'parcela' });
