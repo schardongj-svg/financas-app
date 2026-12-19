@@ -59,6 +59,26 @@ const Calc = {
     y += Math.floor((m - 1) / 12); m = (m - 1) % 12 + 1;
     return `${y}-${String(m).padStart(2, '0')}-${String(Math.min(due, new Date(Date.UTC(y, m, 0)).getUTCDate())).padStart(2, '0')}`;
   },
+  // Parcelas de um grupo: deixa `faltam` em aberto, de `cents` cada, mês a mês. As pagas ficam como estão; a numeração é refeita.
+  reparcel(tx, g, cents, faltam, novoId) {
+    const rows = tx.filter(t => t.group === g).sort((a, b) => a.date.localeCompare(b.date)), pagas = rows.filter(t => t.status === 'pago'), abertas = rows.filter(t => t.status !== 'pago');
+    const prox = d => this.installments(2, 2, d)[1].date, ult = rows[rows.length - 1], nome = ult.desc.replace(/ \(\d+\/\d+\)$/, '').replace(/ \(quitação\)$/, '');
+    const n = pagas.length + faltam, out = []; let ant = pagas[pagas.length - 1];
+    for (let i = 0; i < faltam; i++) {
+      let r = abertas[i];
+      if (!r) { const b = out[i - 1] || ant; r = { ...b, id: novoId(), date: prox(b.date), status: 'aberto' }; if (b.due) r.due = prox(b.due); delete r.got; }
+      out.push({ ...r, cents, desc: `${nome} (${pagas.length + i + 1}/${n})` });
+    }
+    return [...tx.filter(t => t.group !== g), ...pagas.map((t, i) => ({ ...t, desc: `${nome} (${i + 1}/${n})` })), ...out];
+  },
+  // Quitar: some o que falta e, se informado o valor pago, entra uma linha paga com ele.
+  payoff(tx, g, cents, date, novoId) {
+    const rows = tx.filter(t => t.group === g), aberta = rows.find(t => t.status !== 'pago');
+    if (!aberta) return tx;
+    const nome = aberta.desc.replace(/ \(\d+\/\d+\)$/, ''), resto = tx.filter(t => t.group !== g || t.status === 'pago');
+    if (cents > 0) { const q = { ...aberta, id: novoId(), date, desc: `${nome} (quitação)`, cents, status: 'pago' }; delete q.due; delete q.got; resto.push(q); }
+    return resto;
+  },
   isSave: t => /^guardar/i.test(t.desc || '') || t.cat === 'Investimento',
   month(tx) {
     const r = { inTot: 0, inPaid: 0, inOpen: 0, outTot: 0, outPaid: 0, outOpen: 0, saveTot: 0, savePaid: 0, saveOpen: 0 };

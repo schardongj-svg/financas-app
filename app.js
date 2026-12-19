@@ -101,6 +101,28 @@ const CATS = ['Assinaturas', 'Bem-estar', 'Carro', 'Combustível', 'Compras', 'D
 const catList = () => [...new Set([...(S.cats || []), ...S.tx.map(t => t.cat), ...S.fixed.map(f => f.cat)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
 const cardNames = () => (S.cards || []).map(c => c.name), cardOf = n => (S.cards || []).find(c => c.name === n);
 const topCats = () => { const n = {}; S.tx.forEach(x => x.cat && (n[x.cat] = (n[x.cat] || 0) + 1)); return catList().sort((a, b) => (n[b] || 0) - (n[a] || 0)).slice(0, 14); };
+// transforma uma linha (avulsa ou de um fixo) em parcelada: `faltam` conta a própria linha; o valor é o de cada parcela
+function parcelar(t, faltam) {
+  const g = uid(), f = S.fixed.find(x => x.id === t.fixedId);
+  if (f) { S.fixed = S.fixed.filter(x => x !== f); S.tx = S.tx.filter(x => !(x.fixedId === f.id && x !== t && x.status === 'aberto' && x.date > t.date)); }
+  delete t.fixedId; t.group = g; t.src = 'parcela';
+  S.installments.push({ id: g, desc: t.desc, total: t.cents * faltam, n: faltam });
+  S.tx = Calc.reparcel(S.tx, g, t.cents, t.status === 'pago' ? faltam - 1 : faltam, uid);
+}
+function parcelarForm(t) {
+  form('É parcelado', [{ p: `<b>${esc(t.desc)}</b> · ${fmt(t.cents)} por parcela` }, { k: 'n', label: 'Quantas parcelas faltam, contando a deste mês?', type: 'number', value: 2 }],
+    v => { const n = Math.round(+v.n); if (!(n >= 1 && n <= 120) || !t.cents) { alert(t.cents ? 'De 1 a 120.' : 'Informe primeiro o valor da parcela.'); return false; } parcelar(t, n); save(); });
+}
+function instEdit(g) {
+  const rows = S.tx.filter(t => t.group === g.id), ab = rows.filter(t => t.status !== 'pago').sort((a, b) => a.date.localeCompare(b.date)), soma = ab.reduce((a, t) => a + t.cents, 0);
+  const money = c => (c / 100).toFixed(2).replace('.', ','), acerta = () => { const r = S.tx.filter(t => t.group === g.id); Object.assign(g, { n: r.length || 1, total: r.reduce((a, t) => a + t.cents, 0) }); save(); };
+  form(esc(g.desc), [{ p: ab.length ? `Faltam ${ab.length} parcelas · ${fmt(soma)}` : 'Tudo pago.' },
+    { k: 'val', label: 'Valor de cada parcela que falta', value: ab[0] ? money(ab[0].cents) : '', mode: 'decimal' }, { k: 'n', label: 'Quantas faltam', type: 'number', value: ab.length },
+    ...(ab.length ? [{ k: 'quit', label: 'Se for quitar: quanto pagou (vazio = a soma do que falta)', value: '', mode: 'decimal', ph: money(soma) }] : [])],
+    v => { const c = parseBRL(v.val), n = Math.round(+v.n); if (!rows.length) return true; if (!(n >= 0 && n <= 120) || (n && !(c > 0))) { alert('Confira o valor e a quantidade.'); return false; }
+      S.tx = Calc.reparcel(S.tx, g.id, c || 0, n, uid); acerta(); },
+    ab.length ? [{ label: 'Quitei o restante', fn: v => { const q = v.quit.trim() ? parseBRL(v.quit) : soma; S.tx = Calc.payoff(S.tx, g.id, isNaN(q) ? soma : q, today, uid); acerta(); } }] : []);
+}
 // esconde o que não se aplica e troca as perguntas conforme a escolha
 function tidyTx() {
   const fm = $('#modal form'), upd = () => {
@@ -118,6 +140,8 @@ function tidyTx() {
 }
 function makeFixed(t) {                                        // "repetir todo mês": cria o modelo e já põe nos meses seguintes que estiverem abertos
   const f = { id: uid(), desc: t.desc, cents: t.cents || null, day: Math.min(28, +(t.due || t.date).slice(8) || 1), cat: t.cat || '' };
+  const ja = S.fixed.find(x => x.desc.trim().toLowerCase() === t.desc.trim().toLowerCase());
+  if (ja) { t.fixedId = ja.id; t.src = 'fixo'; return; }
   S.fixed.push(f); t.fixedId = f.id; t.src = 'fixo';
   for (const m of nextMons()) if (m <= t.date.slice(0, 7)) (S.exclusions ||= []).push(`fx:${f.id}:${m}`);   // não repete antes do mês em que começa
   fillFixed();
@@ -132,8 +156,8 @@ function txForm(t, preset) {
     { k: 'val', label: 'Quanto?', value: t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00', big: true, focus: nw },
     { k: 'desc', label: 'Com o quê?', value: t.desc, ph: 'ex.: mercado, aluguel' },
     { k: 'cat', label: 'Categoria', value: t.cat, list: catList(), chips: topCats().slice(0, 8), ph: 'toque abaixo ou digite' },
-    ...(t.fixedId || t.group ? [] : [{ k: 'rep', label: 'Se repete?', options: [['', 'Só uma vez'], ...(nw ? [['parc', 'Parcelado']] : []), ['fixo', 'Todo mês']], value: '', seg: true }]),
-    ...(nw ? [{ k: 'n', label: 'Em quantas vezes? (o valor acima é o total)', type: 'number', value: 2 }] : []),
+    ...(t.fixedId || t.group ? [] : [{ k: 'rep', label: 'Se repete?', options: [['', 'Só uma vez'], ['parc', 'Parcelado'], ['fixo', 'Todo mês']], value: '', seg: true }]),
+    { k: 'n', label: nw ? 'Em quantas vezes? (o valor acima é o total)' : 'Quantas parcelas faltam, contando esta? (o valor acima é o de cada uma)', type: 'number', value: 2 },
     { k: 'status', label: 'Já pagou?', options: [['pago', 'Já paguei'], ['aberto', 'Vou pagar']], value: t.status, seg: true },
     { k: 'pm', label: 'Como?', options: PM, value: pm, seg: true },
     { k: 'date', label: 'Quando?', type: 'date', value: t.date },
@@ -147,13 +171,13 @@ function txForm(t, preset) {
       if (n > 1 && part) { alert('Parcelado: deixe “paguei só uma parte” vazio.'); return false; }
       const base = { type: v.type, cat: v.cat.trim(), ...(pay && { pay }), ...(card && { card }) };
       const due1 = v.due || (cd ? Calc.cardDue(v.date, cd.best, cd.due) : v.status === 'aberto' ? v.date : '');   // vazio: fatura do cartão, ou a própria data se ainda falta pagar
-      if (n > 1) { const g = uid(), dues = v.due ? Calc.installments(c, n, v.due).map(p => p.date) : null; S.installments.push({ id: g, desc, total: c, n });          // a 1ª parcela segue a situação escolhida; as demais ficam em aberto
+      if (nw && n > 1) { const g = uid(), dues = v.due ? Calc.installments(c, n, v.due).map(p => p.date) : null; S.installments.push({ id: g, desc, total: c, n });          // a 1ª parcela segue a situação escolhida; as demais ficam em aberto
         for (const p of Calc.installments(c, n, v.date)) S.tx.push({ id: uid(), group: g, date: p.date, desc: `${desc} (${p.k}/${n})`, cents: p.cents, status: p.k === 1 ? v.status : 'aberto', src: 'parcela', ...base, due: dues ? dues[p.k - 1] : cd ? Calc.cardDue(p.date, cd.best, cd.due) : p.date });
         save(); return; }
       delete t.pay; delete t.card; delete t.due; if (t.cents !== c || v.status !== t.status) delete t.got; Object.assign(t, base, { desc, cents: c, date: v.date, status: v.status }, due1 && { due: due1 });
       if (nw && part > 0 && part < c) { t.got = part; t.status = 'aberto'; } else if (nw && part >= c && c > 0) t.status = 'pago';   // só uma parte: a linha fica cheia, com o que já entrou
       else if (t.status === 'pago') delete t.got;
-      if (nw) S.tx.push(t); if (fixo && !t.fixedId) makeFixed(t); save(); },
+      if (nw) S.tx.push(t); if (parc && !nw) parcelar(t, n); if (fixo && !t.fixedId) makeFixed(t); save(); },
     nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { const i = S.tx.findIndex(x => x.id === t.id), was = !!t.key && (S.exclusions || []).includes(t.key);   // sem confirm(): o celular pode bloquear a janelinha; exclui e deixa Desfazer
       S.tx.splice(i, 1); Inbox.forget(S, t); save(); offerUndo(null, 'Lançamento excluído', 15000);
       undo.fn = () => { S.tx.splice(Math.min(i, S.tx.length), 0, t); if (t.key && !was) S.exclusions = S.exclusions.filter(k => k !== t.key); }; } }]);
@@ -255,22 +279,23 @@ function fixoForm(t) {                                         // toque num fixo
     { k: 'due', label: 'Vence em', type: 'date', value: t.due || t.date },
     { k: 'rem', label: 'Repetir este valor e este dia nos próximos meses', type: 'checkbox', value: false }],
     v => { if (!apply(v)) { alert('Informe um valor válido.'); return false; } save(); },
-    [{ label: t.status === 'pago' ? 'Reabrir' : 'Paguei', fn: v => { if (t.status === 'pago') t.status = 'aberto'; else if (apply(v)) t.status = 'pago'; save(); } }, { label: 'Mais opções', fn: () => setTimeout(() => txForm(t), 0) }]);
+    [{ label: t.status === 'pago' ? 'Reabrir' : 'Paguei', fn: v => { if (t.status === 'pago') t.status = 'aberto'; else if (apply(v)) t.status = 'pago'; save(); } }, { label: 'É parcelado', fn: v => { apply(v); save(); setTimeout(() => parcelarForm(t), 0); } }, { label: 'Mais opções', fn: () => setTimeout(() => txForm(t), 0) }]);
 }
 function fixedForm(f) {
   const nw = !f; f = f || { id: uid(), desc: '', cents: null, day: 1, cat: '' };
   form(nw ? 'Novo gasto fixo' : 'Editar fixo', [
     { k: 'desc', label: 'Descrição', value: f.desc }, { k: 'val', label: 'Valor (R$) — vazio se variável', value: f.cents ? (f.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal' },
-    { k: 'day', label: 'Dia do vencimento', type: 'number', value: f.day }, { k: 'cat', label: 'Categoria', value: f.cat, list: catList() }],
+    { k: 'day', label: 'Dia do vencimento', type: 'number', value: f.day }, { k: 'cat', label: 'Categoria', value: f.cat, list: catList() },
+    ...(nw ? [] : [{ k: 'from', label: 'Mudança vale a partir de', options: nextMons().map(m => [m, monLabel(m)]), value: today.slice(0, 7) }])],
     v => { if (!v.desc.trim()) return false; const c = parseBRL(v.val);
       const antes = { ...f };
       Object.assign(f, { desc: v.desc.trim(), cents: isNaN(c) ? null : c, day: Math.min(28, Math.max(1, +v.day || 1)), cat: v.cat.trim() });
       if (nw) { S.fixed.push(f); addFixed(today.slice(0, 7), f); fillFixed(); }
-      else for (const t of S.tx) if (t.fixedId === f.id && t.status === 'aberto' && !t.got && t.date.slice(0, 7) >= today.slice(0, 7)) {
+      else for (const t of S.tx) if (t.fixedId === f.id && t.status === 'aberto' && !t.got && t.date.slice(0, 7) >= v.from) {
         t.desc = f.desc; t.cat = f.cat; if (f.cents && f.cents !== antes.cents) t.cents = f.cents;
         if (f.day !== antes.day) t.date = t.due = `${t.date.slice(0, 8)}${String(f.day).padStart(2, '0')}`; }
       save(); },
-    nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { S.fixed = S.fixed.filter(x => x.id !== f.id); S.tx = S.tx.filter(t => !(t.fixedId === f.id && t.status === 'aberto' && t.date.slice(0, 7) > today.slice(0, 7))); save(); } }]);
+    nw ? [] : [{ label: 'Encerrar (não pago mais)', cls: 'del', fn: () => { S.fixed = S.fixed.filter(x => x.id !== f.id); S.tx = S.tx.filter(t => !(t.fixedId === f.id && t.status === 'aberto' && t.date.slice(0, 7) > today.slice(0, 7))); save(); } }]);
 }
 function instForm() {
   form('Compra parcelada', [{ k: 'desc', label: 'Descrição' }, { k: 'val', label: 'Valor total (R$)', mode: 'decimal' },
@@ -566,7 +591,7 @@ const V = {
   tx() { const t = inMon(mon).sort((a, b) => b.date.localeCompare(a.date) || a.desc.localeCompare(b.desc));
     return `<div class="row"><button class="sec" data-act="goto" data-id="more">‹ Mais</button></div><div class="row"><h1>Lançamentos</h1>${monSel()}</div><div class="card">${t.map(txRow).join('') || '<span class="mut">Sem lançamentos neste mês.</span>'}</div>`; },
   plan() {
-    const gs = S.installments.map(g => { const p = S.tx.filter(x => x.group === g.id), rest = sum(p, x => x.status === 'aberto'); return `<div class="item row"><div>${esc(g.desc)}<div class="mut">${g.n}x · total ${fmt(g.total)}</div></div><div class="warn">${fmt(rest)} a pagar</div></div>`; }).join('');
+    const gs = S.installments.map(g => { const p = S.tx.filter(x => x.group === g.id), rest = sum(p, x => x.status === 'aberto'); return `<div class="item row" data-act="inst" data-id="${g.id}"><div>${esc(g.desc)}<div class="mut">${g.n}x · total ${fmt(g.total)}</div></div><div class="warn">${fmt(rest)} a pagar</div></div>`; }).join('');
     return `<div class="row"><button class="sec" data-act="goto" data-id="more">‹ Mais</button></div><h1>Fixos e parcelados</h1><div class="row"><h2>Gastos fixos (${S.fixed.length})</h2><button class="sec" data-act="genfixed">Gerar ${monLabel(mon)}</button></div>
       <div class="card">${S.fixed.map(f => `<div class="item row" data-act="fixed" data-id="${f.id}"><div>${esc(f.desc)}<div class="mut">dia ${f.day}</div></div><div>${f.cents ? fmt(f.cents) : '<span class="mut">variável</span>'}</div></div>`).join('') || '<span class="mut">Nenhum fixo.</span>'}
       <div class="btns"><button data-act="addfixed">+ Fixo</button></div></div>
@@ -623,7 +648,7 @@ document.addEventListener('click', async e => {
     obsync: () => bankSync(true),
     hp: () => { hp = d.id; render(); },
     ip: () => { ip = d.id; render(); },
-    editport: () => editPort(S.portfolios.find(x => x.id === d.id)), addcard: () => cardForm(), card: () => cardForm(S.cards.find(x => x.id === d.id)),
+    inst: () => instEdit(S.installments.find(x => x.id === d.id)), editport: () => editPort(S.portfolios.find(x => x.id === d.id)), addcard: () => cardForm(), card: () => cardForm(S.cards.find(x => x.id === d.id)),
     invest: () => { if (S.portfolios.length === 1) return opForm(S.portfolios[0]); if (!S.portfolios.length) return alert('Crie uma carteira primeiro (+ Carteira).');
       form('Investir em qual carteira?', [{ k: 'p', label: 'Carteira', options: S.portfolios.map(p => [p.id, p.name]), value: S.portfolios[0].id }], v => { const p = S.portfolios.find(x => x.id === v.p); setTimeout(() => opForm(p), 0); }); },
     addinst: instForm, price: () => refreshPrice(), port: () => { openP = openP === d.id ? null : d.id; render(); }, addop: () => opForm(S.portfolios.find(x => x.id === d.id)),
