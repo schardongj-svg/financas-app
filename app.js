@@ -471,7 +471,7 @@ function bloco(k, nome, l, padrao, extra = '') {
 function resumoPane() {
   fillFixed();
   const t = planMon(mon).sort((a, b) => (a.status === b.status ? 0 : a.status === 'aberto' ? -1 : 1) || (a.due || a.date).localeCompare(b.due || b.date) || a.desc.localeCompare(b.desc)), m = Calc.month(t);
-  const ins = t.filter(x => x.type === 'in'), outs = t.filter(x => x.type === 'out' && !Calc.isSave(x)), fxs = outs.filter(x => x.fixedId || x.group), outros = outs.filter(x => !x.fixedId && !x.group), sv = t.filter(x => x.type === 'out' && Calc.isSave(x));
+  const ins = t.filter(x => x.type === 'in'), outs = t.filter(x => x.type === 'out' && !Calc.isSave(x)), fxs = outs.filter(x => x.fixedId || x.group), outros = outs.filter(x => !x.fixedId && !x.group).sort((x, y) => S.tx.indexOf(x) - S.tx.indexOf(y)), sv = t.filter(x => x.type === 'out' && Calc.isSave(x));
   const bank = inMon(mon).filter(x => x.src === 'openfinance' && x.type === 'out'), pct = m.outTot ? Math.round(m.outPaid / m.outTot * 100) : 0, list = (r, e) => r.map(sheetRow).join('') || `<span class="mut">${e}</span>`;
   return `${avisosCard()}<div class="mut">Sobra prevista · ${monLabel(mon).split('/')[0]}</div><div class="hero ${m.sobra < 0 ? 'bad' : ''}">${fmt(m.sobra)}</div>
     <div class="delta ${m.sobraReal < 0 ? 'bad' : ''}">Até agora: ${fmt(m.sobraReal)} (recebido − pago${m.savePaid ? ' − guardado' : ''})</div>
