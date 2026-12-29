@@ -449,7 +449,7 @@ async function importCsv(file) {
 }
 
 // ---------- telas ----------
-let hp = 'resumo';
+let hp = 'resumo', catOpen = null;
 const planMon = m => inMon(m).filter(x => x.src !== 'openfinance');   // v1: o banco fica de fora dos totais (só consulta)
 const sheetRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="grow"><div>${esc(t.desc)}${t.fixedId && !t.cents ? ' <span class="warn">· informe o valor</span>' : ''}</div><div class="mut">${t.due ? `<span class="${atraso(t) ? 'bad' : ''}">${atraso(t) ? 'venceu' : 'vence'} ${t.due.slice(8)}/${t.due.slice(5, 7)}</span>` : t.date.slice(8) + '/' + t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}${payTxt(t) ? ' · ' + payTxt(t) : ''}</div></div>
   <div style="text-align:right"><div>${fmt(t.cents)}</div>${t.status === 'aberto' && t.got ? `<div class="mut">${t.type === 'in' ? 'recebido' : Calc.isSave(t) ? 'guardado' : 'pago'} ${fmt(t.got)}</div>` : ''}${t.status === 'aberto' && t.got ? `<div class="warn">falta ${fmt(t.cents - t.got)}</div>` : ''}${t.status === 'aberto' && t.type === 'out' && Calc.isSave(t) ? `<button type="button" class="pg" data-act="part" data-id="${t.id}" aria-label="Guardar uma parte: ${esc(t.desc)}">Guardar parte</button> ` : ''}${payBtn(t)}</div></div>`;
@@ -501,7 +501,7 @@ function gastosPane() {
   const cats = Object.entries(by).sort((a, b) => b[1] - a[1]);
   const sem = S.tx.filter(x => x.type === 'out' && !x.cat).length, sug = sem ? Inbox.categorize(S).length : 0;
   return `${sug ? `<div class="card" data-act="autocat"><div class="row"><div><div>${sug} despesas sem categoria</div><div class="mut">Toque para categorizar sozinho</div></div><div class="mut" aria-hidden="true">›</div></div></div>` : ''}<div class="mut">Gastos no mês de ${monLabel(mon).split('/')[0]}</div><div class="hero">${fmt(tot)}</div>
-    <div class="card">${cats.map(([c, v]) => `<div class="item"><div class="ico ${catCls(c)}" aria-hidden="true">${esc(c.charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(c)}</div><div class="mut">${Math.round(v / (tot || 1) * 100)}% do total</div><div class="bar thin ${catCls(c)}" aria-hidden="true"><i style="width:${Math.max(2, Math.round(v / (tot || 1) * 100))}%"></i></div></div><div>${fmt(v)}</div></div>`).join('') || '<span class="mut">Sem gastos neste mês.</span>'}</div>`;
+    <div class="card">${cats.map(([c, v]) => `<div class="item" data-act="catopen" data-id="${esc(c)}" role="button" tabindex="0" aria-expanded="${c === catOpen}" onkeydown="if(event.key==='Enter')this.click()"><div class="ico ${catCls(c)}" aria-hidden="true">${esc(c.charAt(0).toUpperCase())}</div><div class="grow"><div>${esc(c)}</div><div class="mut">${Math.round(v / (tot || 1) * 100)}% do total</div><div class="bar thin ${catCls(c)}" aria-hidden="true"><i style="width:${Math.max(2, Math.round(v / (tot || 1) * 100))}%"></i></div></div><div style="text-align:right"><div>${fmt(v)}</div><div class="mut" aria-hidden="true">${c === catOpen ? '▴' : '▾'}</div></div></div>${c === catOpen ? `<div style="padding-left:16px">${t.filter(x => (x.cat || 'Sem categoria') === c).map(sheetRow).join('')}</div>` : ''}`).join('') || '<span class="mut">Sem gastos neste mês.</span>'}</div>`;
 }
 let ip = '1A'; const GEO = {};
 const PER = [['1M', 30], ['3M', 91], ['6M', 182], ['1A', 365], ['Tudo', 0]], pct1 = x => (x * 100).toFixed(1).replace('.', ',') + '%';
@@ -709,7 +709,7 @@ document.addEventListener('click', async e => {
     newout: () => txForm(null, { type: 'out', status: 'aberto', date: mon === today.slice(0, 7) ? today : mon + '-01' }),
     addcat: () => form('Nova categoria', [{ k: 'n', label: 'Nome' }], v => { const n = v.n.trim(); if (!n) return false; if (catList().includes(n)) { alert('Essa categoria já existe.'); return false; } (S.cats ||= []).push(n); save(); }),
     obsync: () => bankSync(true), tema: () => { setTema(escuro() ? '' : 'escuro'); render(); },
-    hp: () => { hp = d.id; render(); },
+    hp: () => { hp = d.id; render(); }, catopen: () => { catOpen = catOpen === d.id ? null : d.id; render(); },
     ip: () => { ip = d.id; render(); },
     part: () => gotForm(S.tx.find(x => x.id === d.id)), newsave: () => saveForm(), inst: () => instEdit(S.installments.find(x => x.id === d.id)), editport: () => editPort(S.portfolios.find(x => x.id === d.id)), addcard: () => cardForm(), card: () => cardForm(S.cards.find(x => x.id === d.id)),
     invest: () => { if (S.portfolios.length === 1) return opForm(S.portfolios[0]); if (!S.portfolios.length) return alert('Crie uma carteira primeiro (+ Carteira).');
