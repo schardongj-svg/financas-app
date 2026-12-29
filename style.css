@@ -59,9 +59,6 @@ select.mon{width:auto;display:inline-block;border-radius:var(--r-pill);border-co
 .pills{display:flex;gap:var(--s-2);overflow-x:auto;margin:0 0 var(--s-4);padding-bottom:2px}
 .pill{background:var(--c-surface-2);color:var(--c-text);border:1px solid var(--c-border);min-height:40px;white-space:nowrap}
 .pill.on{background:var(--g-accent);color:var(--c-on-accent);border-color:transparent;box-shadow:var(--glow)}
-.bubbles{display:flex;flex-wrap:wrap;gap:var(--s-2);justify-content:center;align-items:center;margin:var(--s-4) 0}
-.bubbles>div{border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;background:var(--c-surface);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur)}
-.bubbles span{color:var(--c-text);font:var(--t-sm);font-weight:700}
 .chart{width:100%;height:auto;margin-top:var(--s-3);color:var(--c-accent)}
 /* dashboard de investimentos */
 .kpis{margin-top:var(--s-4)}.kpis .card{margin-bottom:0}
@@ -117,7 +114,7 @@ nav{border:0;box-shadow:var(--shadow-pop)}nav a.on{background:var(--c-bg);box-sh
 .avatar{box-shadow:var(--s-small);border:0}
 .ico{background:var(--c-bg);box-shadow:var(--s-small)}
 .bar{background:var(--c-bg);box-shadow:var(--s-in);height:10px}
-.tg,#modal form,.toast,.bubbles>div{border-width:0}.tg{box-shadow:var(--s-small)}
+.tg,#modal form,.toast{border-width:0}.tg{box-shadow:var(--s-small)}
 #lock .fp{box-shadow:var(--shadow-card)}
 .pg{background:var(--c-bg);border:1.5px solid var(--c-warning);box-shadow:var(--s-small)}.pg.on{background:var(--c-success);border-color:var(--c-success);color:var(--c-on-accent)}
 .mic.rec{background:var(--c-danger);color:var(--c-on-accent)}
