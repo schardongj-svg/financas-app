@@ -161,7 +161,7 @@ nav a.on{background:var(--c-bg);box-shadow:var(--s-in)}nav a{min-height:48px;jus
   color-scheme:dark;
   --c-bg:#2a2b2f;--c-surface:#2a2b2f;--c-surface-2:#323338;--c-sheet:#2a2b2f;--c-solid:#2a2b2f;--c-border:rgba(255,255,255,.08);--c-border-input:rgba(255,255,255,.45);
   --c-text:#ecebe8;--c-text-muted:#b0b1b8;--c-accent:#ff9a63;--c-traco:#ff7a3d;--g-accent:#ecebe8;--c-on-accent:#1b1c1f;
-  --c-danger:#ff9a92;--c-danger-bg:#3d2527;--c-success:#6fd49a;--c-warning:#f0bf62;--c-cat1:#ff7a3d;--c-cat2:#ecebe8;--c-cat3:#9a9ba2;--c-cat4:#6b6c73;--c-cat5:#ffbe9a;--c-scrim:rgba(0,0,0,.55);
+  --c-danger:#ff9a92;--c-danger-bg:#3d2527;--c-success:#6fd49a;--c-warning:#f0bf62;--c-cat1:#ff9f55;--c-cat2:#8db0ff;--c-cat3:#4fd1a5;--c-cat4:#b9a6ff;--c-cat5:#ff8fc0;--c-scrim:rgba(0,0,0,.55);
   --shadow-card:7px 7px 16px rgba(0,0,0,.45),-7px -7px 16px rgba(255,255,255,.05);--shadow-pop:14px 14px 32px rgba(0,0,0,.55),-8px -8px 24px rgba(255,255,255,.04);
   --s-small:4px 4px 9px rgba(0,0,0,.45),-4px -4px 9px rgba(255,255,255,.05);--s-in:inset 4px 4px 9px rgba(0,0,0,.45),inset -4px -4px 9px rgba(255,255,255,.05);
   --g1:rgba(255,255,255,.05);--g2:rgba(52,53,59,.72);--g-line:rgba(255,255,255,.09);--g-fill:rgba(0,0,0,.22);
@@ -169,6 +169,3 @@ nav a.on{background:var(--c-bg);box-shadow:var(--s-in)}nav a{min-height:48px;jus
 :root[data-tema="escuro"] input,:root[data-tema="escuro"] select,:root[data-tema="escuro"] .bar,:root[data-tema="escuro"] .tg{border-color:var(--g-line)}
 :root[data-tema="escuro"] .card{box-shadow:0 8px 24px rgba(0,0,0,.3)}
 .temab{width:48px;padding:0;margin-left:auto;flex:none;display:grid;place-items:center}.temab svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-
-/* listas neutras: cor só no que é destaque */
-.item .ico,.item .bar.thin{color:var(--c-text)}
