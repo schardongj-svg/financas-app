@@ -132,7 +132,7 @@ nav{border:0;box-shadow:var(--shadow-pop)}nav a.on{background:var(--c-bg);box-sh
   --g1:rgba(255,255,255,.46);--g2:rgba(255,255,255,.68);--g-line:rgba(255,255,255,.75);--g-fill:rgba(38,39,42,.06);
   --c-text-muted:#4f5056;
 }
-body{background:radial-gradient(60% 34% at 0% 0%,rgba(232,89,12,.34),transparent 70%),radial-gradient(55% 32% at 100% 22%,rgba(39,87,201,.20),transparent 70%),radial-gradient(70% 36% at 10% 62%,rgba(232,89,12,.18),transparent 70%),radial-gradient(65% 34% at 100% 96%,rgba(109,79,214,.22),transparent 70%),#e7e6e3 fixed;background-attachment:fixed;min-height:100vh}
+body{background:radial-gradient(60% 34% at 0% 0%,rgba(232,89,12,.34),transparent 70%),radial-gradient(55% 32% at 100% 22%,rgba(39,87,201,.20),transparent 70%),radial-gradient(70% 36% at 10% 62%,rgba(232,89,12,.18),transparent 70%),radial-gradient(65% 34% at 100% 96%,rgba(109,79,214,.22),transparent 70%),var(--c-bg) fixed;background-attachment:fixed;min-height:100vh}
 /* camada 1: cartões */
 .card{background:var(--g1);-webkit-backdrop-filter:blur(16px) saturate(160%);backdrop-filter:blur(16px) saturate(160%);border:1px solid var(--g-line);box-shadow:0 8px 24px rgba(38,39,42,.08);padding:16px;margin-bottom:16px}
 .grid{gap:16px}.grid .card{margin-bottom:0}
@@ -143,14 +143,14 @@ nav,#modal form,.toast{background:var(--g2);-webkit-backdrop-filter:blur(24px) s
 input,select,select.mon,.bar,.tg{background:var(--g-fill);box-shadow:none;border:1px solid rgba(38,39,42,.10)}
 .ico{background:var(--g2);box-shadow:none}
 /* botões: relevo do sistema (tema-macio): alto = clicável, afundado = escolhido */
-button,.btn,button.sec,.pill,.fab,.ia button:not(.sec),#modal .btns button:not(.sec):not(.del){background:#e7e6e3;color:var(--c-text);border:0;box-shadow:var(--s-small);min-height:48px}
+button,.btn,button.sec,.pill,.fab,.ia button:not(.sec),#modal .btns button:not(.sec):not(.del){background:var(--c-bg);color:var(--c-text);border:0;box-shadow:var(--s-small);min-height:48px}
 button:active{box-shadow:var(--s-in)}
-.seg button.on,.chips button.on,.pill.on{background:#e7e6e3;color:var(--c-text);border:0;box-shadow:var(--s-in),inset 0 -2px 0 var(--c-traco);font-weight:700}
+.seg button.on,.chips button.on,.pill.on{background:var(--c-bg);color:var(--c-text);border:0;box-shadow:var(--s-in),inset 0 -2px 0 var(--c-traco);font-weight:700}
 .ia button:not(.sec),#modal .btns button:not(.sec):not(.del){font-weight:700;box-shadow:var(--shadow-card)}
 button.del{color:var(--c-danger)}
-.pg{background:#e7e6e3;border:1.5px solid var(--c-warning)}.pg.on{background:var(--c-success);border-color:var(--c-success);color:#fff}
+.pg{background:var(--c-bg);border:1.5px solid var(--c-warning)}.pg.on{background:var(--c-success);border-color:var(--c-success);color:var(--c-on-accent)}
 .chips button{min-height:40px;font-size:14px}.pill.sm{min-height:32px;font-size:12px}
-nav a.on{background:#e7e6e3;box-shadow:var(--s-in)}nav a{min-height:48px;justify-content:center}
+nav a.on{background:var(--c-bg);box-shadow:var(--s-in)}nav a{min-height:48px;justify-content:center}
 .fab{width:56px;height:56px;min-height:56px;box-shadow:var(--shadow-card)}
 /* hierarquia: 1º sobra, 2º ganhos e despesas, 3º listas; o resto é apoio */
 .destaque{padding:24px}.destaque .hero{margin:8px 0}.destaque .delta{font:var(--t-sm)}
@@ -158,3 +158,17 @@ nav a.on{background:#e7e6e3;box-shadow:var(--s-in)}nav a{min-height:48px;justify
 .grid .big{font:var(--t-lg);white-space:nowrap}.grid .mut,.grid .warn{font:var(--t-sm)}
 .item{min-height:64px;gap:16px}.ico{width:40px;height:40px}
 .ia label{margin-top:0}
+
+/* escuro: cores do tema-macio do sistema; o botão no topo troca */
+:root[data-tema="escuro"]{
+  color-scheme:dark;
+  --c-bg:#2a2b2f;--c-surface:#2a2b2f;--c-surface-2:#323338;--c-sheet:#2a2b2f;--c-solid:#2a2b2f;--c-border:rgba(255,255,255,.08);--c-border-input:rgba(255,255,255,.45);
+  --c-text:#ecebe8;--c-text-muted:#b0b1b8;--c-accent:#ff9a63;--c-traco:#ff7a3d;--g-accent:#ecebe8;--c-on-accent:#1b1c1f;
+  --c-danger:#ff9a92;--c-danger-bg:#3d2527;--c-success:#6fd49a;--c-warning:#f0bf62;--c-cat1:#ff9f55;--c-cat2:#8db0ff;--c-cat3:#4fd1a5;--c-cat4:#b9a6ff;--c-cat5:#ff8fc0;--c-scrim:rgba(0,0,0,.55);
+  --shadow-card:7px 7px 16px rgba(0,0,0,.45),-7px -7px 16px rgba(255,255,255,.05);--shadow-pop:14px 14px 32px rgba(0,0,0,.55),-8px -8px 24px rgba(255,255,255,.04);
+  --s-small:4px 4px 9px rgba(0,0,0,.45),-4px -4px 9px rgba(255,255,255,.05);--s-in:inset 4px 4px 9px rgba(0,0,0,.45),inset -4px -4px 9px rgba(255,255,255,.05);
+  --g1:rgba(255,255,255,.05);--g2:rgba(52,53,59,.72);--g-line:rgba(255,255,255,.09);--g-fill:rgba(0,0,0,.22);
+}
+:root[data-tema="escuro"] input,:root[data-tema="escuro"] select,:root[data-tema="escuro"] .bar,:root[data-tema="escuro"] .tg{border-color:var(--g-line)}
+:root[data-tema="escuro"] .card{box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.temab{width:48px;padding:0;margin-left:auto;flex:none;display:grid;place-items:center}.temab svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}

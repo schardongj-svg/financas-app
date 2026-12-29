@@ -632,6 +632,9 @@ function reportPdf() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
 }
 const hhmm = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const TEMA = 'financas.tema', escuro = () => document.documentElement.dataset.tema === 'escuro';
+function setTema(t) { document.documentElement.dataset.tema = t; localStorage.setItem(TEMA, t); document.querySelector('meta[name="theme-color"]').content = t ? '#2a2b2f' : '#e7e6e3'; }
+const temaBtn = () => `<button type="button" class="temab" data-act="tema" aria-label="${escuro() ? 'Deixar claro' : 'Deixar escuro'}"><svg viewBox="0 0 24 24" aria-hidden="true">${escuro() ? '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.5 1.5M16.9 16.9l1.5 1.5M5.6 18.4l1.5-1.5M16.9 7.1l1.5-1.5"/>' : '<path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/>'}</svg></button>`;
 const bankBtn = () => (db ? `<div class="row"><span class="mut">${obMsg ? esc(obMsg) : S.bankAt ? 'Bancos consultados ' + hhmm(S.bankAt) : ''}</span><button class="sec" data-act="obsync">Atualizar bancos</button></div>` : '');
 const V = {
   login() { return `<h1>Entrar</h1><div class="card"><p class="mut">Seus dados ficam na sua conta. Na primeira vez, toque em Criar conta (senha com 10 ou mais caracteres).</p>
@@ -645,7 +648,7 @@ const V = {
       <p class="mut">Nada entra nos números antes de você aprovar. O que você exclui aqui não volta.</p>`; },
   home() {
     const pane = ({ resumo: resumoPane, gastos: gastosPane }[hp] || resumoPane)();
-    return `<div class="top"><div class="avatar" aria-hidden="true">${esc((user?.email || 'F').charAt(0).toUpperCase())}</div>${monSel()}</div>${iaCard()}
+    return `<div class="top"><div class="avatar" aria-hidden="true">${esc((user?.email || 'F').charAt(0).toUpperCase())}</div>${temaBtn()}${monSel()}</div>${iaCard()}
       <div class="pills" role="tablist">${[['resumo', 'Resumo'], ['gastos', 'Gastos']].map(([k, l]) => `<button role="tab" aria-selected="${k === hp}" class="pill ${k === hp ? 'on' : ''}" data-act="hp" data-id="${k}">${l}</button>`).join('')}</div>${pane}`;
   },
   inv() { return `<h1>Investimentos</h1>${bankBtn()}${invPane()}`; },
@@ -706,7 +709,7 @@ document.addEventListener('click', async e => {
     newin: () => txForm(null, { type: 'in', status: 'aberto', date: mon === today.slice(0, 7) ? today : mon + '-01' }),
     newout: () => txForm(null, { type: 'out', status: 'aberto', date: mon === today.slice(0, 7) ? today : mon + '-01' }),
     addcat: () => form('Nova categoria', [{ k: 'n', label: 'Nome' }], v => { const n = v.n.trim(); if (!n) return false; if (catList().includes(n)) { alert('Essa categoria já existe.'); return false; } (S.cats ||= []).push(n); save(); }),
-    obsync: () => bankSync(true),
+    obsync: () => bankSync(true), tema: () => { setTema(escuro() ? '' : 'escuro'); render(); },
     hp: () => { hp = d.id; render(); },
     ip: () => { ip = d.id; render(); },
     part: () => gotForm(S.tx.find(x => x.id === d.id)), newsave: () => saveForm(), inst: () => instEdit(S.installments.find(x => x.id === d.id)), editport: () => editPort(S.portfolios.find(x => x.id === d.id)), addcard: () => cardForm(), card: () => cardForm(S.cards.find(x => x.id === d.id)),
@@ -729,6 +732,7 @@ document.addEventListener('change', e => {
   if (e.target.id === 'file') { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { const j = JSON.parse(t); if (!Array.isArray(j.tx)) throw 0; S = DB.toUuids({ ...DB.empty(), price: null, ...j }); save(); render(); } catch { alert('Arquivo inválido.'); } }); }
 });
 if (typeof CONFIG !== 'undefined' && CONFIG.url) { sbc = supabase.createClient(CONFIG.url, CONFIG.anonKey); db = DB.create(sbc); booting = true; }
+setTema(localStorage.getItem(TEMA) || '');
 render();
 if (db) db.session().then(s => s ? startSync(s) : (booting = false, render())).catch(() => { booting = false; render(); });
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
