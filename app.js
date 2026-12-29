@@ -482,8 +482,8 @@ function resumoPane() {
   const t = planMon(mon).sort((a, b) => (a.status === b.status ? 0 : a.status === 'aberto' ? -1 : 1) || (a.due || a.date).localeCompare(b.due || b.date) || a.desc.localeCompare(b.desc)), m = Calc.month(t);
   const ins = t.filter(x => x.type === 'in'), outs = t.filter(x => x.type === 'out' && !Calc.isSave(x)), fxs = outs.filter(x => x.fixedId || x.group), outros = outs.filter(x => !x.fixedId && !x.group).sort((x, y) => S.tx.indexOf(x) - S.tx.indexOf(y)), sv = t.filter(x => x.type === 'out' && Calc.isSave(x));
   const bank = inMon(mon).filter(x => x.src === 'openfinance' && x.type === 'out'), pct = m.outTot ? Math.round(m.outPaid / m.outTot * 100) : 0, list = (r, e) => r.map(sheetRow).join('') || `<span class="mut">${e}</span>`;
-  return `${avisosCard()}<div class="mut">Sobra prevista · ${monLabel(mon).split('/')[0]}</div><div class="hero ${m.sobra < 0 ? 'bad' : ''}">${fmt(m.sobra)}</div>
-    <div class="delta ${m.sobraReal < 0 ? 'bad' : ''}">Até agora: ${fmt(m.sobraReal)} (recebido − pago${m.savePaid ? ' − guardado' : ''})</div>
+  return `<section class="card destaque"><div class="mut">Sobra prevista · ${monLabel(mon).split('/')[0]}</div><div class="hero ${m.sobra < 0 ? 'bad' : ''}">${fmt(m.sobra)}</div>
+    <div class="delta ${m.sobraReal < 0 ? 'bad' : ''}">Até agora: ${fmt(m.sobraReal)} (recebido − pago${m.savePaid ? ' − guardado' : ''})</div></section>
     <div class="grid" style="margin-top:16px"><div class="card"><div class="mut">Ganhos</div><div class="big ok">${fmt(m.inTot)}</div><div class="mut">recebido ${fmt(m.inPaid)}</div>${m.inOpen ? `<div class="warn">falta ${fmt(m.inOpen)}</div>` : ''}</div>
       <div class="card"><div class="mut">Despesas</div><div class="big">${fmt(m.outTot)}</div><div class="mut">pago ${fmt(m.outPaid)}</div>${m.outOpen ? `<div class="warn">falta ${fmt(m.outOpen)}</div>` : ''}</div></div>
     ${m.outTot ? `<div class="bar" role="img" aria-label="${pct}% das despesas pagas"><i style="width:${pct}%"></i></div><div class="mut">${pct}% das despesas pagas</div>` : ''}
@@ -493,7 +493,7 @@ function resumoPane() {
     ${bloco('out', 'Outros gastos', outros, true)}
     <div class="row" style="margin-top:16px"><h2 style="margin:0">Guardar</h2><button class="sec" data-act="newsave">+ Guardar</button></div><div class="card">${list(sv, 'Nada para guardar neste mês.')}${sv.length ? `<div class="row" style="padding-top:12px"><span class="mut">Total</span><b>${fmt(m.saveTot)}</b></div><div class="row"><span class="mut">Já guardado</span><span>${fmt(m.savePaid)}</span></div>${m.saveOpen ? `<div class="row"><span class="mut">Falta</span><span class="warn">${fmt(m.saveOpen)}</span></div>` : ''}<p class="mut">O total já sai da sobra prevista.</p>` : ''}</div>
     ${bank.length ? `<div class="card"><div class="mut">No banco neste mês (só consulta)</div><div class="big">${fmt(sum(bank, () => true))}</div><div class="mut">${bank.length} saídas · não entram nos totais acima</div></div>` : ''}
-    ${weekCard()}`;
+    ${weekCard()}${avisosCard()}`;
 }
 function gastosPane() {
   const t = planMon(mon).filter(x => x.type === 'out' && !Calc.isSave(x)), tot = sum(t, () => true), by = {};

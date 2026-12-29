@@ -122,3 +122,39 @@ nav{border:0;box-shadow:var(--shadow-pop)}nav a.on{background:var(--c-bg);box-sh
 .pg{background:var(--c-bg);border:1.5px solid var(--c-warning);box-shadow:var(--s-small)}.pg.on{background:var(--c-success);border-color:var(--c-success);color:var(--c-on-accent)}
 .mic.rec{background:var(--c-danger);color:var(--c-on-accent)}
 .item.drag{box-shadow:var(--s-in)}
+
+/* === grade de 8, escala de fonte, hierarquia e vidro em camadas === */
+:root{
+  --s-1:4px;--s-2:8px;--s-3:16px;--s-4:16px;--s-5:24px;--s-6:32px;
+  --t-xs:500 12px/16px var(--font-sans);--t-sm:400 14px/24px var(--font-sans);--t-base:400 16px/24px var(--font-sans);
+  --t-lg:600 20px/24px var(--font-sans);--t-xl:700 24px/32px var(--font-sans);--t-hero:700 40px/48px var(--font-sans);
+  --r-sm:8px;--r-md:16px;--r-lg:24px;--r-sheet:32px;
+  --g1:rgba(255,255,255,.46);--g2:rgba(255,255,255,.68);--g-line:rgba(255,255,255,.75);--g-fill:rgba(38,39,42,.06);
+  --c-text-muted:#4f5056;
+}
+body{background:radial-gradient(60% 34% at 0% 0%,rgba(232,89,12,.34),transparent 70%),radial-gradient(55% 32% at 100% 22%,rgba(39,87,201,.20),transparent 70%),radial-gradient(70% 36% at 10% 62%,rgba(232,89,12,.18),transparent 70%),radial-gradient(65% 34% at 100% 96%,rgba(109,79,214,.22),transparent 70%),#e7e6e3 fixed;background-attachment:fixed;min-height:100vh}
+/* camada 1: cartões */
+.card{background:var(--g1);-webkit-backdrop-filter:blur(16px) saturate(160%);backdrop-filter:blur(16px) saturate(160%);border:1px solid var(--g-line);box-shadow:0 8px 24px rgba(38,39,42,.08);padding:16px;margin-bottom:16px}
+.grid{gap:16px}.grid .card{margin-bottom:0}
+/* camada 2: o que flutua */
+nav,#modal form,.toast{background:var(--g2);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border:1px solid var(--g-line);box-shadow:0 16px 40px rgba(38,39,42,.18)}
+#modal{background:rgba(38,39,42,.28);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+/* camada 0: onde se digita ou escolhe */
+input,select,select.mon,.bar,.tg{background:var(--g-fill);box-shadow:none;border:1px solid rgba(38,39,42,.10)}
+.ico{background:var(--g2);box-shadow:none}
+/* botões: relevo do sistema (tema-macio): alto = clicável, afundado = escolhido */
+button,.btn,button.sec,.pill,.fab,.ia button:not(.sec),#modal .btns button:not(.sec):not(.del){background:#e7e6e3;color:var(--c-text);border:0;box-shadow:var(--s-small);min-height:48px}
+button:active{box-shadow:var(--s-in)}
+.seg button.on,.chips button.on,.pill.on{background:#e7e6e3;color:var(--c-text);border:0;box-shadow:var(--s-in),inset 0 -2px 0 var(--c-traco);font-weight:700}
+.ia button:not(.sec),#modal .btns button:not(.sec):not(.del){font-weight:700;box-shadow:var(--shadow-card)}
+button.del{color:var(--c-danger)}
+.pg{background:#e7e6e3;border:1.5px solid var(--c-warning)}.pg.on{background:var(--c-success);border-color:var(--c-success);color:#fff}
+.chips button{min-height:40px;font-size:14px}.pill.sm{min-height:32px;font-size:12px}
+nav a.on{background:#e7e6e3;box-shadow:var(--s-in)}nav a{min-height:48px;justify-content:center}
+.fab{width:56px;height:56px;min-height:56px;box-shadow:var(--shadow-card)}
+/* hierarquia: 1º sobra, 2º ganhos e despesas, 3º listas; o resto é apoio */
+.destaque{padding:24px}.destaque .hero{margin:8px 0}.destaque .delta{font:var(--t-sm)}
+.mut{font:var(--t-sm)}h2{font:var(--t-lg);margin:32px 0 16px}
+.grid .big{font:var(--t-lg);white-space:nowrap}.grid .mut,.grid .warn{font:var(--t-sm)}
+.item{min-height:64px;gap:16px}.ico{width:40px;height:40px}
+.ia label{margin-top:0}
