@@ -21,7 +21,7 @@ async function bankSync(manual) {
   try {
     const { data, error } = await sbc.functions.invoke('pluggy-sync', { body: {} });
     if (error) { let m = error.message; try { m = (await error.context.json()).erro || m; } catch { /* sem corpo */ } throw new Error(m); }
-    S.bankInv = data.investimentos || []; S.bankAcc = (data.contas || []).map(({ nome, tipo, subtipo, saldoCents }) => ({ nome, tipo, subtipo, saldoCents }));
+    S.bankInv = data.investimentos || []; delete S.bankAcc;
     S.bankAt = new Date().toISOString(); localStorage.setItem(KEY, JSON.stringify(S)); obMsg = '';
   } catch (e) { obMsg = 'Não consegui atualizar o banco: ' + e.message; }
   bankBusy = false; render();
@@ -205,7 +205,7 @@ async function assistRun(text) {
   const ctx = { today, S, cards: cardNames(), cats: catList() }; let itens = [], how = 'simples';
   if (db && sbc) {
     iaBusy = true; iaNote = 'Entendendo…'; render();
-    try { const { data, error } = await sbc.functions.invoke('lancar-ia', { body: { texto: text, hoje: today, categorias: catList() } });
+    try { const { data, error } = await Promise.race([sbc.functions.invoke('lancar-ia', { body: { texto: text, hoje: today, categorias: catList() } }), new Promise((_, no) => setTimeout(() => no(new Error('demorou')), 8000))]);
       if (error) throw new Error(error.message); itens = Assist.fromAI(data.itens, ctx); if (itens.length) how = 'IA'; } catch { /* sem chave ou fora do ar: cai no modo simples */ }
     iaBusy = false;
   }
@@ -221,13 +221,22 @@ async function assistRun(text) {
     itens.length === 1 && itens[0].n === 1 ? [{ label: 'Editar', fn: () => txForm(null, { type: itens[0].type, desc: itens[0].desc, cents: itens[0].cents, date: itens[0].date, status: itens[0].status, cat: itens[0].cat, pay: itens[0].pay, card: itens[0].card, due: itens[0].due }) }] : [], 'Lançar');
 }
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+const MIC_ERR = { 'not-allowed': 'O microfone está bloqueado. Libere em Configurações do site/app → Microfone.', 'service-not-allowed': 'Este aparelho não deixa o app usar o ditado. Use o microfone do teclado.', 'audio-capture': 'Não achei o microfone.', network: 'O ditado precisa de internet.', 'no-speech': 'Não ouvi nada. Toque no microfone e fale.' };
 function listen() {
-  if (!SR) return alert('Este navegador não tem ditado aqui. No iPhone, toque no microfone do teclado e fale.');
-  const r = new SR(), b = document.querySelector('[data-act="mic"]'); r.lang = 'pt-BR'; r.interimResults = false; r.maxAlternatives = 1;
-  b?.classList.add('rec'); r.onend = () => b?.classList.remove('rec'); r.onerror = () => b?.classList.remove('rec');
-  r.onresult = e => { const t = e.results[0][0].transcript; const i = $('#ia'); if (i) i.value = t; assistRun(t); }; r.start();
+  if (rec) return rec.stop();
+  const say = t => { iaNote = t; const n = $('#ianote'); if (n) n.textContent = t; };
+  if (!SR) return say('Sem ditado neste navegador. Toque no campo e use o microfone do teclado.');
+  const mic = on => document.querySelector('[data-act="mic"]')?.classList.toggle('rec', on);
+  let text = '', err = '';
+  const r = new SR(); r.lang = 'pt-BR'; r.interimResults = true; r.maxAlternatives = 1;
+  r.onresult = e => { text = [...e.results].map(x => x[0].transcript).join(' '); const i = $('#ia'); if (i) i.value = text; };
+  r.onerror = e => { err = MIC_ERR[e.error] || 'O ditado falhou (' + e.error + '). Use o microfone do teclado.'; };
+  r.onend = () => { rec = null; mic(false); if (text.trim()) { say(''); assistRun(text); } else say(err || MIC_ERR['no-speech']); };
+  try { r.start(); } catch { return say('Não consegui abrir o microfone. Use o microfone do teclado.'); }
+  rec = r; mic(true); say('Ouvindo… fale agora');
 }
-const iaCard = () => `<form class="card ia" data-ia><label for="ia" class="mut">Lançar por texto ou voz</label><div class="iarow"><input id="ia" placeholder="gastei 45 no mercado, no nubank" autocomplete="off" maxlength="600"><button type="button" class="sec mic" data-act="mic" aria-label="Falar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button><button>Lançar</button></div>${iaNote ? `<div class="mut" role="status">${esc(iaNote)}</div>` : ''}</form>`;
+const iaCard = () => `<form class="card ia" data-ia><label for="ia" class="mut">Lançar por texto ou voz</label><div class="iarow"><input id="ia" placeholder="gastei 45 no mercado, no nubank" autocomplete="off" maxlength="600"><button type="button" class="sec mic" data-act="mic" aria-label="Falar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button><button>Lançar</button></div><div class="mut" id="ianote" role="status">${esc(iaNote)}</div></form>`;
 // ---------- categorias ----------
 function renameCat(old, nw) {
   S.cats = [...new Set([...(S.cats || []).map(c => (c === old ? nw : c)), nw])];
@@ -565,7 +574,7 @@ function bankGroups() {
   return Object.values(g).sort((a, b) => b.saldo - a.saldo);
 }
 function bankInvCard() {
-  if (!(S.bankInv || []).length) return db ? '<p class="mut">Investimentos dos bancos: toque no saldo do Santander (acima) para atualizar.</p>' : '';
+  if (!(S.bankInv || []).length) return db ? '<p class="mut">Investimentos dos bancos: toque em “Atualizar bancos” (acima).</p>' : '';
   const rows = bankGroups(), tot = rows.reduce((s, x) => s + x.saldo, 0);
   return `<h2>Nos bancos (só leitura)</h2><div class="card"><div class="row"><div class="mut">Total aplicado</div><div class="big">${fmt(tot)}</div></div>${rows.map(x => `<div class="item"><div class="ico c3" aria-hidden="true">${esc(x.nome.charAt(0))}</div><div class="grow"><div>${esc(x.nome)}</div><div class="mut">${esc(x.tipo)} · ${x.n} aplicaç${x.n === 1 ? 'ão' : 'ões'}</div></div><div>${fmt(x.saldo)}</div></div>`).join('') || '<span class="mut">Nenhum saldo aplicado.</span>'}</div>`;
 }
@@ -608,12 +617,12 @@ function reportData() {
   const row = x => ({ date: x.date, due: x.due || '', desc: x.desc, cat: x.cat || '', pay: x.pay ? payTxt(x) : '', status: x.status, cents: x.cents, got: x.got || 0, fixo: !!x.fixedId, late: late(x) });
   const byDate = (a, b) => (a.due || a.date).localeCompare(b.due || b.date) || a.desc.localeCompare(b.desc);
   const pf = S.portfolios.map(p => { let pos; try { pos = Calc.position(p.ops); } catch { pos = { cost: 0, sats: 0 }; } return { name: p.name, sats: pos.sats, cost: pos.cost, value: prc() ? Calc.mark(pos, prc()).value : pos.cost }; });
-  const cost = pf.reduce((a, x) => a + x.cost, 0), sat = pf.reduce((a, x) => a + x.sats, 0), mk = prc() ? Calc.mark({ sats: sat, cost }, prc()) : null, btcValue = mk ? mk.value : cost, banks = bankGroups(), bankTotal = banks.reduce((a, x) => a + x.saldo, 0), sa = santander();
+  const cost = pf.reduce((a, x) => a + x.cost, 0), sat = pf.reduce((a, x) => a + x.sats, 0), mk = prc() ? Calc.mark({ sats: sat, cost }, prc()) : null, btcValue = mk ? mk.value : cost, banks = bankGroups(), bankTotal = banks.reduce((a, x) => a + x.saldo, 0);
   return { title: MESL(mon), monName: MESL(mon), prevName: MESL(Smart.prevMon(mon)), gen: today.split('-').reverse().join('/'),
     sum: { inTot: m.inTot, inPaid: m.inPaid, inOpen: m.inOpen, outTot: m.outTot, outPaid: m.outPaid, outOpen: m.outOpen, saveTot: m.saveTot, savePaid: m.savePaid, sobra: m.sobra, sobraReal: m.sobraReal },
     alerts: Smart.alerts(S, mon, today), cmp,
     ins: t.filter(x => x.type === 'in').sort(byDate).map(row), outs: t.filter(x => x.type === 'out' && !Calc.isSave(x)).sort(byDate).map(row), saves: t.filter(x => x.type === 'out' && Calc.isSave(x)).sort(byDate).map(row),
-    inv: { total: btcValue + bankTotal, btcValue, bankTotal, price: prc(), pnl: mk ? mk.pnl : 0, pct: mk ? pct1(mk.pct) : '-', santander: sa ? sa.saldoCents : null,
+    inv: { total: btcValue + bankTotal, btcValue, bankTotal, price: prc(), pnl: mk ? mk.pnl : 0, pct: mk ? pct1(mk.pct) : '-', 
       carteiras: pf.map(x => ({ name: x.name, btc: btc(x.sats), cost: x.cost, value: x.value })), bancos: banks.map(b => ({ nome: b.nome, tipo: b.tipo, saldo: b.saldo })),
       ops: S.portfolios.flatMap(p => p.ops.filter(o => o.date.startsWith(mon)).map(o => ({ date: o.date, pf: p.name, type: o.type, btc: btc(o.sats), cents: o.cents }))).sort((a, b) => a.date.localeCompare(b.date)) } };
 }
@@ -622,10 +631,8 @@ function reportPdf() {
   if (navigator.canShare?.({ files: [file] })) { navigator.share({ files: [file], title: `Relatório ${MESL(mon)}` }).catch(() => {}); return; }   // celular: abre a folha de compartilhar (Arquivos, WhatsApp…)
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
 }
-const santander = () => (S.bankAcc || []).find(a => a.tipo === 'BANK' && /santander/i.test(a.nome));
 const hhmm = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-const saldoCard = () => { if (!db) return ''; const a = santander();
-  return `<div class="card saldo" data-act="obsync" role="button" tabindex="0" aria-label="Atualizar o saldo do banco"><div><div class="mut">Saldo Santander</div><div class="big ${a && a.saldoCents < 0 ? 'bad' : ''}">${a ? fmt(a.saldoCents) : '—'}</div></div><div class="mut" style="text-align:right">${obMsg ? esc(obMsg) : S.bankAt ? 'consultado ' + hhmm(S.bankAt) + ' ↻<br>pode estar atrasado em relação ao banco' : 'toque para buscar ↻'}</div></div>`; };
+const bankBtn = () => (db ? `<div class="row"><span class="mut">${obMsg ? esc(obMsg) : S.bankAt ? 'Bancos consultados ' + hhmm(S.bankAt) : ''}</span><button class="sec" data-act="obsync">Atualizar bancos</button></div>` : '');
 const V = {
   login() { return `<h1>Entrar</h1><div class="card"><p class="mut">Seus dados ficam na sua conta. Na primeira vez, toque em Criar conta (senha com 10 ou mais caracteres).</p>
     <label for="lemail">E-mail</label><input id="lemail" type="email" autocomplete="email" value="${esc(login.email)}">
@@ -638,10 +645,10 @@ const V = {
       <p class="mut">Nada entra nos números antes de você aprovar. O que você exclui aqui não volta.</p>`; },
   home() {
     const pane = ({ resumo: resumoPane, gastos: gastosPane }[hp] || resumoPane)();
-    return `<div class="top"><div class="avatar" aria-hidden="true">${esc((user?.email || 'F').charAt(0).toUpperCase())}</div>${monSel()}</div>${saldoCard()}${iaCard()}
+    return `<div class="top"><div class="avatar" aria-hidden="true">${esc((user?.email || 'F').charAt(0).toUpperCase())}</div>${monSel()}</div>${iaCard()}
       <div class="pills" role="tablist">${[['resumo', 'Resumo'], ['gastos', 'Gastos']].map(([k, l]) => `<button role="tab" aria-selected="${k === hp}" class="pill ${k === hp ? 'on' : ''}" data-act="hp" data-id="${k}">${l}</button>`).join('')}</div>${pane}`;
   },
-  inv() { return `<h1>Investimentos</h1>${saldoCard()}${invPane()}`; },
+  inv() { return `<h1>Investimentos</h1>${bankBtn()}${invPane()}`; },
   tx() { const t = inMon(mon).sort((a, b) => b.date.localeCompare(a.date) || a.desc.localeCompare(b.desc));
     return `<div class="row"><button class="sec" data-act="goto" data-id="more">‹ Mais</button></div><div class="row"><h1>Lançamentos</h1>${monSel()}</div><div class="card">${t.map(txRow).join('') || '<span class="mut">Sem lançamentos neste mês.</span>'}</div>`; },
   plan() {

@@ -44,6 +44,9 @@ const Assist = (() => {
     it.cat = R.guess(S, it.desc, cats) || R.kw(text, cats);
     return it;
   }
+  // Ditado: "45 reais e 90 centavos" é um valor só, e "2 mil" / "mil e 500" viram número
+  const spoken = t => t.replace(/(\d+)\s*(?:reais|real)\s*e\s*(\d{1,2})\s*centavos?/gi, (_, r, c) => `${r},${c.padStart(2, '0')} reais`)
+    .replace(/(?:(\d{1,3})\s+|\b(?<!\d\s))mil\b(?:\s+e\s+(\d{1,3})(?![\d.,x]))?/gi, (_, m, r) => String((+m || 1) * 1000 + (+r || 0)));
   // Separa vários lançamentos numa frase só ("mercado 80 e uber 20"): só divide onde cada pedaço tem número
   function split(text) {
     const out = []; let buf = '';
@@ -51,7 +54,7 @@ const Assist = (() => {
     if (buf && out.length) out[out.length - 1] += ' e ' + buf;
     return out;
   }
-  const parse = (text, ctx) => split(String(text).slice(0, 600)).map(t => one(t, ctx.today, ctx.S, ctx.cards, ctx.cats)).filter(Boolean);
+  const parse = (text, ctx) => split(spoken(String(text).slice(0, 600))).map(t => one(t, ctx.today, ctx.S, ctx.cards, ctx.cats)).filter(Boolean);
   // Resposta do modelo (não confiável): valida cada campo; o que não passa vira vazio ou descarta o item.
   function fromAI(itens, ctx) {
     if (!Array.isArray(itens)) return [];
