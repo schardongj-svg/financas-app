@@ -17,6 +17,10 @@ const Assist = (() => {
     for (const [i, n] of names.entries()) if (first[i].length >= 2 && first.filter(f => f === first[i]).length === 1 && has(first[i])) return { name: n, re: first[i] };
     return null;
   }
+  // Data sem ano: vale o ano mais perto de hoje (15/01 dito em dezembro é o janeiro que vem).
+  const near = (today, m, d) => { const y = +today.slice(0, 4), gap = i => Math.abs(Date.parse(i) - Date.parse(today)); return [y - 1, y, y + 1].map(a => ymd(a, m, d)).filter(isDate).sort((a, b) => gap(a) - gap(b))[0]; };
+  // Conta a pagar ou receber num dia que já passou é do mês seguinte.
+  const nextMonth = (today, d) => { const [y, m] = today.split('-').map(Number), ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1; return ymd(ny, nm, Math.min(d, new Date(Date.UTC(ny, nm, 0)).getUTCDate())); };
   function one(text, today, S, cards, cats) {
     const orig = ' ' + text + ' ', low = orig.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     let o = orig, l = low; const cut = (re, f) => { const m = re.exec(l); if (!m) return null; const sp = ' '.repeat(m[0].length); l = l.slice(0, m.index) + sp + l.slice(m.index + m[0].length); o = o.slice(0, m.index) + sp + o.slice(m.index + m[0].length); return f ? f(m) : m; };
@@ -24,11 +28,11 @@ const Assist = (() => {
     const [ty, tm, td] = today.split('-').map(Number);
     cut(/\b(?:final|cartao)\s*(?:de\s*)?(\d{4})\b/, m => { it.card = m[1]; it.pay = 'cartao'; });
     cut(/\b(?:em\s*)?(\d{1,2})\s*(?:x|vezes|parcelas?)\b/, m => { if (+m[1] > 1 && +m[1] <= 120) it.n = +m[1]; });
-    cut(/\bvenc\w*\s*(?:dia\s*|em\s*)?(\d{1,2})(?:\/(\d{1,2}))?/, m => { const mm = m[2] ? +m[2] : tm; if (+m[1] >= 1 && +m[1] <= 31 && mm >= 1 && mm <= 12) { const d = ymd(ty, mm, +m[1]); if (isDate(d)) it.due = d; } });
-    cut(/\b(\d{1,2})\/(\d{1,2})\b/, m => { const d = ymd(ty, +m[2], +m[1]); if (isDate(d)) it.date = d; });
+    cut(/\bvenc\w*\s*(?:dia\s*|em\s*)?(\d{1,2})(?:\/(\d{1,2}))?/, m => { const day = +m[1], mm = m[2] ? +m[2] : tm; if (day < 1 || day > 31 || mm < 1 || mm > 12) return; let d = m[2] ? near(today, mm, day) : ymd(ty, tm, day); if (!m[2] && d < today && !/venceu|vencid/.test(m[0])) d = nextMonth(today, day); if (isDate(d)) it.due = d; });
+    cut(/\b(\d{1,2})\/(\d{1,2})\b/, m => { const d = near(today, +m[2], +m[1]); if (d) it.date = d; });
     const mc = matchCard(l, cards || []); if (mc) { cut(new RegExp('\\b' + reEsc(mc.re) + '\\b')); it.card = mc.name; it.pay = 'cartao'; }
     cut(/\banteontem\b/, () => { it.date = addDays(today, -2); }); cut(/\bontem\b/, () => { it.date = addDays(today, -1); }); cut(/\bhoje\b/);
-    cut(/\bdia\s*(\d{1,2})\b/, m => { const d = ymd(ty, tm, +m[1]); if (isDate(d)) it.date = d; });
+    let dia = 0; cut(/\bdia\s*(\d{1,2})\b/, m => { dia = +m[1]; const d = ymd(ty, tm, +m[1]); if (isDate(d)) it.date = d; });
     // valor: o que vier com R$ ou "reais" ganha; senão o primeiro número
     const re = /(r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(\s*(?:reais|real|conto|contos|pila|pilas))?/g; let best = null, m;
     while ((m = re.exec(l))) { const sure = !!(m[1] || m[3]); if (!best || (sure && !best.sure)) best = { m, sure }; if (sure) break; }
@@ -39,6 +43,7 @@ const Assist = (() => {
     it.pay ||= /\b(cartao|credito)\b/.test(l) ? 'cartao' : /\bdebito\b/.test(l) ? 'debito' : /\bboleto\b/.test(l) ? 'boleto' : /\bpix\b/.test(l) ? 'pix' : /\b(dinheiro|especie)\b/.test(l) ? 'dinheiro' : '';
     if (it.type === 'out') it.status = /\b(paguei|pago|gastei|comprei|passei)\b/.test(l) ? 'pago' : (it.due || /\b(boleto|vence|a pagar)\b/.test(l) ? 'aberto' : 'pago');
     else it.status = /\b(vou receber|a receber|previst)/.test(l) ? 'aberto' : 'pago';
+    if (dia && it.status === 'aberto' && it.date < today && isDate(it.date)) it.date = nextMonth(today, dia);
     const words = o.split(/\s+/).filter(Boolean).filter(w => !STOP.has(w.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9$]/g, '')));
     it.desc = words.join(' ').replace(/[.,;:!?]+$/g, '').trim(); it.desc = it.desc ? it.desc.charAt(0).toUpperCase() + it.desc.slice(1) : (it.type === 'in' ? 'Receita' : 'Gasto');
     it.cat = R.guess(S, it.desc, cats) || R.kw(text, cats);
