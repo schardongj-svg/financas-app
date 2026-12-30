@@ -198,8 +198,8 @@ nav#tabs:empty{display:none}
 
 /* gráficos neon: só as linhas e a pizza brilham; o cartão segue o tema do app */
 .card:has(.ichart),.card.comp{--c-cat1:#0891b2;--c-cat2:#d946ef;--c-cat3:#e08a00;--c-cat4:#6366f1;--c-cat5:#0fae76}
-.card .ichart{color:#0ea5c9;filter:drop-shadow(0 0 3px rgba(34,211,238,.9)) drop-shadow(0 0 8px rgba(34,211,238,.6))}
+.card .ichart{color:#10c257;filter:drop-shadow(0 0 3px rgba(57,255,136,.9)) drop-shadow(0 0 8px rgba(57,255,136,.6))}
 .card .ichart .li{color:#d946ef}.card .ichart .lv{stroke-width:2.8}
-.card .lg{border-color:#0ea5c9;box-shadow:0 0 8px #22d3ee}.card .lg.a{border-top-color:#d946ef;box-shadow:none}
+.card .lg{border-color:#10c257;box-shadow:0 0 8px #39ff88}.card .lg.a{border-top-color:#d946ef;box-shadow:none}
 .comp .donut circle{filter:drop-shadow(0 0 3px currentColor)}
 .comp .dot{box-shadow:0 0 8px currentColor}
