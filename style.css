@@ -192,3 +192,6 @@ nav a.on{background:var(--c-bg);box-shadow:var(--s-in)}nav a{min-height:48px;jus
 .login button.ir svg{width:26px;height:26px}
 .login button.link{justify-self:center;min-height:32px;background:none;box-shadow:none;text-decoration:underline;color:var(--c-text-muted);font-weight:400}
 nav#tabs:empty{display:none}
+
+/* botões da linha um embaixo do outro: lado a lado espremiam o nome no celular */
+.item .pg{display:flex;width:fit-content;margin-left:auto}
