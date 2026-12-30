@@ -21,6 +21,14 @@ const Smart = (() => {
     return { prev: p, hasPrev: prv.length > 0, cats, novos: Object.values(nv).sort((a, b) => b.cents - a.cents), outCur: sum(cur), outPrev: sum(prv), inCur: sum(inM(m)), inPrev: sum(inM(p)) };
   }
 
+  // Limites de gasto por mês (S.cfg.lim em centavos; chave '' = total do mês). pct 1 = no limite.
+  function limits(S, m) {
+    const o = outs(S, m), c = by(o);
+    return Object.entries(S.cfg?.lim || {}).map(([cat, lim]) => { const spent = cat ? c[cat] || 0 : sum(o); return { cat, lim, spent, pct: spent / lim }; }).sort((a, b) => b.pct - a.pct);
+  }
+  const limitText = l => { const n = l.cat || 'Total do mês';
+    return l.spent > l.lim ? `${n}: passou do limite em ${brl(l.spent - l.lim)} (${brl(l.spent)} de ${brl(l.lim)})` : `${n}: ${Math.floor(l.pct * 100)}% do limite (resta ${brl(l.lim - l.spent)})`; };
+
   // Avisos curtos, os mais importantes primeiro (no máx. 6). tone: bad = vermelho, warn = amarelo
   function alerts(S, m, today) {
     const out = [], cmp = compare(S, m), s = n => (n === 1 ? '' : 's');
@@ -31,6 +39,7 @@ const Smart = (() => {
       .forEach(t => out.push({ tone: 'warn', text: `Vence ${dueOf(t).slice(8)}/${dueOf(t).slice(5, 7)}: ${t.desc} (${brl(rest(t))})` }));
     const mm = C.month(S.tx.filter(t => real(t) && t.date.startsWith(m)));
     if (mm.inTot > 0 && mm.outTot > 0 && mm.sobra < 0) out.push({ tone: 'bad', text: `Mês no vermelho: as despesas passam dos ganhos em ${brl(-mm.sobra)}` });
+    limits(S, m).filter(l => l.pct >= 0.8).forEach(l => out.push({ tone: l.pct >= 1 ? 'bad' : 'warn', text: limitText(l) }));
     if (cmp.hasPrev) {
       const pn = mName(cmp.prev), big = cmp.novos.filter(n => n.cents >= 1000);
       big.slice(0, 3).forEach(n => out.push({ tone: 'warn', text: `Gasto novo: ${n.desc} (${brl(n.cents)}). Não teve em ${pn}` }));
@@ -42,6 +51,6 @@ const Smart = (() => {
     }
     return out.slice(0, 6);
   }
-  return { compare, alerts, mName, prevMon, brl };
+  return { compare, alerts, limits, limitText, mName, prevMon, brl };
 })();
 if (typeof module !== 'undefined') module.exports = Smart;

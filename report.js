@@ -82,12 +82,12 @@ const Report = (() => {
     // investimentos
     const v = d.inv; sec(D, 'Investimentos');
     table(D, [{ x: 0, w: 215, h: 'Resumo' }, { x: 215, w: 150, h: '', align: 'right' }, { x: 365, w: 150, h: '', align: 'right' }],
-      [['Patrimônio investido (BTC + bancos)', brl(v.total), ''], ['BTC (valor atual)', brl(v.btcValue), v.price ? `cotação ${brl(v.price)}` : 'sem cotação'], ['Aplicado nos bancos (leitura)', brl(v.bankTotal), ''],
+      [['Patrimônio investido', brl(v.total), ''], ['BTC (valor atual)', brl(v.btcValue), v.price ? `cotação ${brl(v.price)}` : 'sem cotação'], ['Bancos e outros', brl(v.bankTotal), ''],
         ['Resultado do BTC sobre o custo', `${v.pnl < 0 ? '-' : '+'}${brl(Math.abs(v.pnl))}`, `${v.pct}`]]);
     if (v.carteiras.length) { D.y += 6; D.need(30); D.text(M, 'Carteiras de BTC', 9, { bold: true, color: MUT }); D.y += 13;
       table(D, [{ x: 0, w: 170, h: 'Carteira' }, { x: 170, w: 100, h: 'BTC', align: 'right' }, { x: 270, w: 80, h: 'Custo', align: 'right' }, { x: 350, w: 85, h: 'Valor atual', align: 'right' }, { x: 435, w: 80, h: 'Resultado', align: 'right' }],
         v.carteiras.map(c => [c.name, c.btc, brl(c.cost), brl(c.value), `${c.value - c.cost < 0 ? '-' : '+'}${brl(Math.abs(c.value - c.cost))}`])); }
-    if (v.bancos.length) { D.y += 6; D.need(30); D.text(M, 'Investimentos nos bancos', 9, { bold: true, color: MUT }); D.y += 13;
+    if (v.bancos.length) { D.y += 6; D.need(30); D.text(M, 'Bancos e outros investimentos', 9, { bold: true, color: MUT }); D.y += 13;
       table(D, [{ x: 0, w: 300, h: 'Aplicação' }, { x: 300, w: 110, h: 'Tipo' }, { x: 410, w: 105, h: 'Saldo', align: 'right' }], v.bancos.map(b => [b.nome, b.tipo, brl(b.saldo)])); }
     D.y += 6; D.need(30); D.text(M, 'Aportes do mês', 9, { bold: true, color: MUT }); D.y += 13;
     table(D, [{ x: 0, w: 46, h: 'Data' }, { x: 46, w: 244, h: 'Descrição' }, { x: 290, w: 120, h: 'Origem' }, { x: 410, w: 105, h: 'Valor', align: 'right' }],

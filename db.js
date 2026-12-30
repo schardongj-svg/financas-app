@@ -54,7 +54,8 @@ const DB = (() => {
   }
   const ORDER = ['cards', 'installments', 'fixed', 'portfolios', 'tx', 'ops', 'inbox'];
 
-  function create(sb) {
+  function create(sb, opt = {}) {
+    let wipeOk = false;                                                 // com opt.guard, apagar quase tudo só depois de allowWipe()
     let userId = null, cats = new Map(), synced = null, catSynced = new Set(); // synced: linhas já enviadas, por tabela { id: json }
     const q = async p => { const { data, error } = await p; if (error) throw new Error(error.message); return data; };
     const selectAll = async t => { const out = []; for (let a = 0; ; a += 1000) { const d = await q(sb.from(t).select('*').range(a, a + 999)); out.push(...d); if (d.length < 1000) return out; } };
@@ -81,6 +82,8 @@ const DB = (() => {
       // Esquece o "já enviado": o próximo envio só grava, não apaga nada. Para dados locais que podem estar atrasados.
       // shortcut: exclusões feitas offline voltam; upgrade: fila de exclusões se isso incomodar.
       forceAll: () => { synced = null; catSynced = new Set(); },
+      allowWipe: () => { wipeOk = true; },
+      async deleteAccount() { await q(sb.rpc('delete_me')); synced = null; },
 
       // Carrega tudo do servidor e devolve no formato de S. Zera o "já enviado" para o que veio de lá.
       async load() {
@@ -88,6 +91,9 @@ const DB = (() => {
         cats = new Map(cr.map(c => [c.name, c.id])); const byId = new Map(cr.map(c => [c.id, c.name]));
         const R = Object.fromEntries(ORDER.map((k, i) => [k, rest[i]])); R.exclusions = rest[ORDER.length]; R.cats = cr; catSynced = new Set(cr.map(c => c.name));
         const S = fromRows(R, id => byId.get(id) || '');
+        // Limites, % e investimentos manuais (tabela prefs, migração 0006). Sem a tabela, ficam só no aparelho e o resto sincroniza.
+        const p = await sb.from('prefs').select('data').range(0, 0);
+        if (!p.error && p.data[0]) S.cfg = p.data[0].data;
         synced = snapshot(S); return S;
       },
       isEmptyRemote: async () => (await q(sb.from('transactions').select('id').range(0, 0))).length === 0 && (await q(sb.from('portfolios').select('id').range(0, 0))).length === 0,
@@ -97,6 +103,8 @@ const DB = (() => {
         if (!userId) throw new Error('Sem sessão.');
         await ensureCats(S);
         const cur = snapshot(S), prev = synced || {}, rows = rowsOf(S, userId, catId);
+        const antes = Object.keys(prev.tx || {}), somem = antes.filter(id => !(id in cur.tx)).length;
+        if (opt.guard && !wipeOk && somem > 30 && somem > antes.length / 2) throw new Error('Proteção: ' + somem + ' lançamentos seriam apagados da nuvem de uma vez. Nada foi apagado.');
         for (const k of ORDER) {
           const ch = rows[k].filter(r => (prev[k] || {})[r.id] !== JSON.stringify(r));
           if (ch.length) await q(sb.from(T[k]).upsert(ch, { onConflict: 'id' }));
@@ -112,13 +120,17 @@ const DB = (() => {
         const addE = [...ce].filter(k => !pe.has(k)).map(k => ({ user_id: userId, dedupe_key: k }));
         if (addE.length) await q(sb.from('exclusion_rules').upsert(addE, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true }));
         for (const k of [...pe].filter(k => !ce.has(k))) await q(sb.from('exclusion_rules').delete().eq('dedupe_key', k));
-        synced = cur;
+        if (cur.cfg !== prev.cfg && (S.cfg || prev.cfg)) {
+          const { error } = await sb.from('prefs').upsert([{ user_id: userId, data: S.cfg || {} }], { onConflict: 'user_id' });
+          if (error) cur.cfg = prev.cfg;                                  // tenta de novo no próximo envio
+        }
+        synced = cur; wipeOk = false;
       },
     };
     function snapshot(S) {
       const rows = rowsOf(S, userId, n => cats.get(n)), o = {};
       for (const k of ORDER) o[k] = Object.fromEntries(rows[k].map(r => [r.id, JSON.stringify(r)]));
-      o.exclusions = [...(S.exclusions || [])]; return o;
+      o.exclusions = [...(S.exclusions || [])]; o.cfg = S.cfg && JSON.stringify(S.cfg); return o;
     }
   }
   return { create, toUuids, uuid, empty, rowsOf, fromRows, UUID };

@@ -50,6 +50,13 @@ const Calc = {
     }
     return out;
   },
+  // Patrimônio dos investimentos lançados à mão: em cada data, o último valor informado de cada um e o total aplicado.
+  wealth(items, today) {
+    const points = x => [{ date: x.date, value: x.cents }, ...(x.hist || []).filter(h => h.date >= x.date)];
+    const dates = [...new Set([...items.flatMap(x => points(x).map(p => p.date)), ...(items.length ? [today] : [])])].sort();
+    return dates.map(date => items.filter(x => x.date <= date).reduce((r, x) => {
+      r.value += points(x).filter(p => p.date <= date).sort((a, b) => a.date.localeCompare(b.date)).pop().value; r.invested += x.cents; return r; }, { date, value: 0, invested: 0 }));
+  },
   // Gastos (type 'out') por dia da semana (seg a dom) da semana de `today` e total da semana anterior. Datas ISO, sem fuso.
   // Visão do mês como na planilha. Só o que você lançou (o banco fica de fora); "Guardar"/Investimento não é gasto.
   // Vencimento da fatura de uma compra no cartão. best = melhor dia de compra (1º dia depois do fechamento), due = dia do vencimento.
