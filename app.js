@@ -622,43 +622,31 @@ document.addEventListener('pointermove', e => {
   const r = c.getBoundingClientRect(), i = Math.max(0, Math.min(G.n - 1, Math.round((e.clientX - r.left) / r.width * (G.n - 1)))), p = G.ser[i], l = $('#icr-' + k), rd = $('#iread-' + k);
   if (l) { l.setAttribute('x1', p.x); l.setAttribute('x2', p.x); l.setAttribute('opacity', '.5'); } if (rd) rd.innerHTML = G.read(p);
 });
-// Evolução de tudo que está investido. Sem "aplicado": os bancos não informam quanto foi posto, e o ganho sairia falso.
-function patCard(hist, ops, from, total) {
-  const first = ops.map(o => o.date).sort()[0], semPreco = first && !hist.length;
-  const banks = S.bankHist?.length ? S.bankHist : Calc.bankSnap([], S.bankInv, (S.bankAt || today).slice(0, 10));
-  const ser = semPreco ? [] : Calc.patrimony({ btc: Calc.series(ops, hist), items: others(), banks, today, from, min: first && first < hist[0].date ? hist[0].date : null, total });
-  const read = p => `<b>${p.date.split('-').reverse().join('/')}</b> · <b class="lime">${fmt(p.value)}</b>`;
-  return `<h2>Evolução do patrimônio</h2><div class="card">
-    <div class="pills" role="tablist">${PER.map(([k]) => `<button role="tab" aria-selected="${k === ip}" class="pill sm ${k === ip ? 'on' : ''}" data-act="ip" data-id="${k}">${k}</button>`).join('')}</div>
-    ${ser.length > 1 ? `<div id="iread-pat" class="mut iread"></div>${evoChart(ser, true, 'pat', { noInv: true, read, label: 'Evolução do patrimônio investido' })}` : `<p class="mut">${semPreco ? 'Sem o histórico de preços do BTC (offline?). Abra de novo com internet.' : 'O gráfico aparece a partir de dois dias com investimento.'}</p>`}
-    ${banks.length ? `<p class="mut">Os bancos entram a partir de ${banks[0].date.split('-').reverse().join('/')}: antes disso o app não guardava o saldo.</p>` : ''}</div>`;
-}
 function invPane() {
   const btc0 = !SIMPLE || S.portfolios.length > 0;           // na cópia simples, o que é de BTC só aparece se houver carteira
   if (btc0) { ensureHist(); autoPrice(); }
   const all = S.portfolios.map(p => { try { return Calc.position(p.ops); } catch { return { cost: 0, sats: 0, avgCents: 0 }; } });
   const cost = all.reduce((s, x) => s + x.cost, 0), sat = all.reduce((s, x) => s + x.sats, 0), m = prc() ? Calc.mark({ sats: sat, cost }, prc()) : null;
   const btcV = m ? m.value : cost, banks = bankGroups(), bankT = banks.reduce((t, x) => t + x.saldo, 0), total = btcV + bankT + otherTotal();
-  const parts = [...S.portfolios.map((p, i) => ({ nome: p.name, sub: btc(all[i].sats) + ' BTC', v: prc() ? Calc.mark(all[i], prc()).value : all[i].cost, c: 'c' + (1 + i % 2) })), ...banks.map((x, i) => ({ nome: x.nome, sub: x.tipo, v: x.saldo, c: 'c' + (3 + i % 3) })), ...others().map((x, i) => ({ nome: x.name, sub: tipoDe(x), v: x.value, c: 'c' + (1 + i % 5) }))].filter(p => p.v > 0).map((p, i) => ({ ...p, c: 'c' + (1 + i % 5) }));
+  const parts = [...S.portfolios.map((p, i) => ({ nome: p.name, sub: btc(all[i].sats) + ' BTC', v: prc() ? Calc.mark(all[i], prc()).value : all[i].cost, c: 'c' + (1 + i % 2) })), ...banks.map((x, i) => ({ nome: x.nome, sub: x.tipo, v: x.saldo, c: 'c' + (3 + i % 3) })), ...others().map((x, i) => ({ nome: x.name, sub: tipoDe(x), v: x.value, c: 'c' + (1 + i % 5) }))].filter(p => p.v > 0);
   const days = PER.find(x => x[0] === ip)[1], from = days ? new Date(Date.now() - days * 864e5).toISOString().slice(0, 10) : null;
   const allOps = S.portfolios.flatMap(p => p.ops), hist = S.hist || [];
   let ser = Calc.series(allOps, hist, from), hasValue = ser.length > 0;
   if (!hasValue) { let run = 0; ser = [...allOps].sort((a, b) => a.date.localeCompare(b.date)).map(o => ({ date: o.date, value: 0, invested: (run += (o.type === 'buy' ? 1 : -1) * o.cents + (o.type === 'buy' ? o.feeCents || 0 : 0)) })); }
   else if (m) ser[ser.length - 1].value = m.value;
   const avg = sat ? Math.round(cost * 1e8 / sat) : 0;
-  const comp = `<h2>Composição da carteira</h2><div class="card comp">${parts.length ? `<div class="donutw">${donut(parts)}<div class="dc"><div class="mut">Total</div><b>${fmt(total)}</b></div></div>
-      <div class="grow">${parts.map(p => `<div class="lrow"><i class="dot ${p.c}"></i><div class="grow"><div>${esc(p.nome)}</div><div class="mut">${esc(p.sub)}</div></div><div style="text-align:right"><div>${fmt(p.v)}</div><div class="mut">${pct1(p.v / total)}</div></div></div>`).join('')}</div>` : '<span class="mut">Nada investido ainda.</span>'}</div>`;
   return `<div class="row"><div><div class="mut">Total investido</div><div class="hero">${fmt(total)}</div></div><button data-act="invest">Investir</button></div>
     ${m && btc0 ? `<div class="delta ${m.pnl < 0 ? 'bad' : ''}">BTC ${m.pnl < 0 ? '↓' : '↑'} ${fmt(Math.abs(m.pnl))} (${pct1(m.pct)}) sobre o custo</div>` : ''}
     ${btc0 ? `<div class="row" style="margin-top:var(--s-3)"><div class="mut">${priceBusy ? 'Atualizando a cotação…' : S.priceAt ? `Cotação de ${hhmm(S.priceAt)}${Date.now() - Date.parse(S.priceAt) > 36e5 ? ' (desatualizada)' : ''}` : 'Sem cotação ainda'}</div><button class="sec" data-act="price" ${priceBusy ? 'disabled' : ''}>↻ Atualizar cotação</button></div>
     <div class="grid kpis"><div class="card"><div class="mut">Custo do BTC</div><div class="big">${fmt(cost)}</div></div><div class="card"><div class="mut">Resultado do BTC</div><div class="big ${m && m.pnl < 0 ? 'bad' : 'ok'}">${m ? (m.pnl < 0 ? '−' : '+') + fmt(Math.abs(m.pnl)) : '—'}</div></div>
       <div class="card"><div class="mut">Preço médio</div><div class="big">${avg ? fmt(avg) : '—'}</div></div><div class="card" data-act="price"><div class="mut">Cotação agora ↻</div><div class="big">${prc() ? fmt(prc()) : '—'}</div></div></div>` : ''}
-    ${SIMPLE ? '' : comp + patCard(hist, allOps, from, total)}
     ${otherCard()}
-    ${SIMPLE ? wealthCard() + comp : `<h2>Evolução do BTC</h2><div class="card">
+    ${SIMPLE ? wealthCard() : `<h2>Evolução do BTC</h2><div class="card">
       <div class="pills" role="tablist">${PER.map(([k]) => `<button role="tab" aria-selected="${k === ip}" class="pill sm ${k === ip ? 'on' : ''}" data-act="ip" data-id="${k}">${k}</button>`).join('')}</div>
       ${ser.length > 1 ? `<div id="iread-evo" class="mut iread"></div>${evoChart(ser, hasValue)}<div class="legend"><span><i class="lg v"></i>Valor do BTC</span><span><i class="lg a"></i>Aportado</span></div>
         ${hasValue ? '' : '<p class="mut">Sem o histórico de preços (offline?): mostrando só o aportado.</p>'}` : '<p class="mut">Registre compras de BTC para ver a evolução.</p>'}</div>`}
+    <h2>Composição</h2><div class="card comp">${parts.length ? `<div class="donutw">${donut(parts)}<div class="dc"><div class="mut">Total</div><b>${fmt(total)}</b></div></div>
+      <div class="grow">${parts.map(p => `<div class="lrow"><i class="dot ${p.c}"></i><div class="grow"><div>${esc(p.nome)}</div><div class="mut">${esc(p.sub)}</div></div><div style="text-align:right"><div>${fmt(p.v)}</div><div class="mut">${pct1(p.v / total)}</div></div></div>`).join('')}</div>` : '<span class="mut">Nada investido ainda.</span>'}</div>
     <div class="row" style="margin-top:16px"><h2 style="margin:0">Seus títulos (${S.portfolios.length})</h2></div>
     <div class="card">${S.portfolios.map((p, i) => `<div class="item" data-act="port" data-id="${p.id}"><div class="ico c1" aria-hidden="true">₿</div><div class="grow"><div>${esc(p.name)}</div><div class="mut">${btc(all[i].sats)} BTC</div></div><div>${prc() ? fmt(Calc.mark(all[i], prc()).value) : fmt(all[i].cost)}</div></div>${openP === p.id ? portView(p) : ''}`).join('') || '<span class="mut">Nenhuma carteira ainda.</span>'}</div>
     <div class="btns"><button class="sec" data-act="addport">+ Carteira</button></div>
