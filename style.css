@@ -169,3 +169,26 @@ nav a.on{background:var(--c-bg);box-shadow:var(--s-in)}nav a{min-height:48px;jus
 :root[data-tema="escuro"] input,:root[data-tema="escuro"] select,:root[data-tema="escuro"] .bar,:root[data-tema="escuro"] .tg{border-color:var(--g-line)}
 :root[data-tema="escuro"] .card{box-shadow:0 8px 24px rgba(0,0,0,.3)}
 .temab{width:48px;padding:0;margin-left:auto;flex:none;display:grid;place-items:center}.temab svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* tela de entrar: mesmo desenho do sistema da Cia do Churrasco */
+.login{position:relative;max-width:380px;margin:24px auto;padding:28px 26px 30px;border-radius:36px;box-shadow:var(--shadow-pop);display:grid;gap:14px}
+.login .temab{position:absolute;top:-4px;right:-4px}
+.login .anel{width:128px;height:128px;margin:6px auto 2px;border-radius:50%;display:grid;place-items:center;box-shadow:var(--s-in)}
+.login .anel img{width:92px;height:92px;border-radius:50%;box-shadow:var(--s-small)}
+.login h1{margin:4px 0 0;text-align:center}
+.login .sub,.login .msg{margin:-6px 0 2px;text-align:center;font:var(--t-sm);color:var(--c-text-muted)}
+.login .msg{margin:0;min-height:20px}
+.login form{display:grid;gap:12px}
+.login label{margin:0}
+.login .campo{position:relative;display:block;border-radius:20px;padding:22px 16px 8px 48px;box-shadow:var(--s-in);cursor:text}
+.login .campo:focus-within{box-shadow:var(--s-in),0 0 0 2px var(--c-traco)}
+.login .campo span{position:absolute;left:48px;top:6px;font:var(--t-xs)}
+.login .campo svg{position:absolute;left:16px;top:50%;margin-top:-10px}
+.login svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.login .campo input,.login .campo input:focus{min-height:0;padding:2px 0;border:0;border-radius:0;background:transparent;box-shadow:none;outline:0}
+.login .mostrar{display:flex;align-items:center;gap:10px;color:var(--c-text)}
+.login .mostrar input{width:20px;height:20px;accent-color:var(--c-traco)}
+.login button.ir{justify-self:center;width:68px;height:68px;padding:0;border-radius:50%;display:grid;place-items:center}
+.login button.ir svg{width:26px;height:26px}
+.login button.link{justify-self:center;min-height:32px;background:none;box-shadow:none;text-decoration:underline;color:var(--c-text-muted);font-weight:400}
+nav#tabs:empty{display:none}

@@ -1,7 +1,7 @@
 // shortcut: dados em localStorage (cabe de sobra; sem sync entre aparelhos), migrar para Supabase na fase 2.
 const KEY = (typeof CONFIG !== 'undefined' && CONFIG.key) || 'financas.v1';   // a cópia simples usa outra chave: mesmo site, dados separados
 let S = JSON.parse(localStorage.getItem(KEY) || 'null') || { tx: [], fixed: [], installments: [], portfolios: [], price: null };
-const save = () => { localStorage.setItem(KEY, JSON.stringify(S)); queuePush(); limitCheck(); };
+const save = () => { applyPct(); localStorage.setItem(KEY, JSON.stringify(S)); queuePush(); limitCheck(); };
 // aviso na hora em que um gasto faz o mês atual passar de um limite; wasOver é atualizado a cada render
 let wasOver = null;
 const overNow = () => Smart.limits(S, today.slice(0, 7)).filter(l => l.pct > 1);
@@ -143,6 +143,9 @@ function tidyTx() {
     const inn = fm.type.value === 'in', open = fm.status.value === 'aberto', card = !inn && fm.pm.value.startsWith('card:');
     const show = (k, on) => { const el = fm[k]; if (!el) return; const box = el.type === 'hidden' ? el.nextElementSibling : el; for (const x of [box, el.type === 'hidden' ? el.previousElementSibling : el.previousElementSibling]) if (x) x.style.display = on ? '' : 'none'; };
     const label = (k, txt) => { const el = fm[k]; el.previousElementSibling.textContent = txt; };
+    const pc = !inn && fm.vm.value === 'pct';
+    show('vm', !inn); show('kind', pc); for (let i = 0; fm['g' + i]; i++) show('g' + i, pc);
+    label('val', pc ? 'Quantos por cento?' : 'Quanto?'); fm.val.placeholder = pc ? '6' : '0,00';
     show('rep', !inn); show('pm', !inn); show('n', !inn && fm.rep?.value === 'parc');
     const btn = v => fm.querySelector(`.seg[data-for=status] [data-seg=${v}]`);
     btn('pago').textContent = inn ? 'Já recebi' : 'Já paguei'; btn('aberto').textContent = inn ? 'Vou receber' : 'Vou pagar';
@@ -166,9 +169,13 @@ function txForm(t, preset) {
   t = t || { id: uid(), date: today, type: 'out', desc: '', cents: 0, status: 'pago', cat: '', src: 'manual', ...preset };
   const cards = [...new Set([...cardNames(), ...(t.card ? [t.card] : [])])], pm = t.card ? 'card:' + t.card : t.pay || '';
   const PM = [['pix', 'PIX'], ...(cards.length ? cards.map(n => ['card:' + n, esc(n)]) : [['cartao', 'Cartão']]), ['boleto', 'Boleto'], ['debito', 'Débito'], ['dinheiro', 'Dinheiro']];
+  const rule = nw ? undefined : pctOf(t), names = incNames(t.date.slice(0, 7));
   form(nw ? 'Novo lançamento' : 'Editar', [
     { k: 'type', label: '', options: [['out', 'Gastei'], ['in', 'Ganhei']], value: t.type, seg: true },
-    { k: 'val', label: 'Quanto?', value: t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00', big: true, focus: nw },
+    { k: 'vm', label: 'Valor em', options: [['', 'Reais'], ['pct', 'Porcentagem dos ganhos']], value: rule ? 'pct' : '', seg: true },
+    { k: 'val', label: 'Quanto?', value: rule ? pctTxt(rule.p) : t.cents ? (t.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal', ph: '0,00', big: true, focus: nw },
+    { k: 'kind', label: 'É gasto ou investimento?', options: [['out', 'Gasto'], ['save', 'Investimento']], value: t.cat === 'Investimento' ? 'save' : 'out', seg: true },
+    ...incFields(names, rule),
     { k: 'desc', label: 'Com o quê?', value: t.desc, ph: 'ex.: mercado, aluguel' },
     { k: 'cat', label: 'Categoria', value: t.cat, list: catList(), chips: topCats(), ph: 'toque abaixo ou digite' },
     ...(t.fixedId || t.group ? [] : [{ k: 'rep', label: 'Se repete?', options: [['', 'Só uma vez'], ['parc', 'Parcelado'], ['fixo', 'Todo mês']], value: '', seg: true }]),
@@ -178,13 +185,16 @@ function txForm(t, preset) {
     { k: 'date', label: 'Quando?', type: 'date', value: t.date },
     { k: 'due', label: 'Vencimento', type: 'date', value: t.due || '' },
     ...(nw ? [{ det: 'Paguei só uma parte' }, { k: 'part', label: 'Quanto já foi (R$)', value: '', mode: 'decimal', ph: '0,00' }] : [])],
-    v => { const c = parseBRL(v.val), part = v.part ? parseBRL(v.part) : 0, out = v.type === 'out', parc = out && v.rep === 'parc', n = parc ? Math.round(+v.n || 0) : 1;
+    v => { const out = v.type === 'out', pc = out && v.vm === 'pct', r = pc ? { p: parsePct(v.val), skip: readSkip(names, v, rule) } : null;
+      if (pc && isNaN(r.p)) { alert('Informe uma porcentagem de 0 a 100.'); return false; }
+      if (pc && v.rep === 'parc') { alert('Porcentagem não pode ser parcelada. Escolha “Só uma vez” ou “Todo mês”.'); return false; }
+      const c = pc ? pctValue(r, v.date.slice(0, 7)) : parseBRL(v.val), part = v.part ? parseBRL(v.part) : 0, parc = out && v.rep === 'parc', n = parc ? Math.round(+v.n || 0) : 1;
       const card = out && v.pm.startsWith('card:') ? v.pm.slice(5) : '', pay = card ? 'cartao' : out ? v.pm : '', cd = cardOf(card), desc = v.desc.trim(), fixo = out && v.rep === 'fixo';
       if (!desc || isNaN(c)) { alert('Informe o valor e com o que foi.'); return false; }
       if (parc && (n < 2 || n > 120)) { alert('Parcelado: de 2 a 120 vezes.'); return false; }
       if (nw && v.part && (isNaN(part) || part < 0 || part > c)) { alert('O que já foi não pode passar do valor total.'); return false; }
       if (n > 1 && part) { alert('Parcelado: deixe “paguei só uma parte” vazio.'); return false; }
-      const base = { type: v.type, cat: v.cat.trim(), ...(pay && { pay }), ...(card && { card }) };
+      const base = { type: v.type, cat: pc && v.kind === 'save' ? 'Investimento' : pc && v.cat.trim() === 'Investimento' ? '' : v.cat.trim(), ...(pay && { pay }), ...(card && { card }) };
       const due1 = v.due || (cd ? Calc.cardDue(v.date, cd.best, cd.due) : v.status === 'aberto' ? v.date : '');   // vazio: fatura do cartão, ou a própria data se ainda falta pagar
       if (nw && n > 1) { const g = uid(), dues = v.due ? Calc.installments(c, n, v.due).map(p => p.date) : null; S.installments.push({ id: g, desc, total: c, n });          // a 1ª parcela segue a situação escolhida; as demais ficam em aberto
         for (const p of Calc.installments(c, n, v.date)) S.tx.push({ id: uid(), group: g, date: p.date, desc: `${desc} (${p.k}/${n})`, cents: p.cents, status: p.k === 1 ? v.status : 'aberto', src: 'parcela', ...base, due: dues ? dues[p.k - 1] : cd ? Calc.cardDue(p.date, cd.best, cd.due) : p.date });
@@ -192,7 +202,10 @@ function txForm(t, preset) {
       delete t.pay; delete t.card; delete t.due; if (t.cents !== c || v.status !== t.status) delete t.got; Object.assign(t, base, { desc, cents: c, date: v.date, status: v.status }, due1 && { due: due1 });
       if (nw && part > 0 && part < c) { t.got = part; t.status = 'aberto'; } else if (nw && part >= c && c > 0) t.status = 'pago';   // só uma parte: a linha fica cheia, com o que já entrou
       else if (t.status === 'pago') delete t.got;
-      if (nw) S.tx.push(t); if (parc && !nw) parcelar(t, n); if (fixo && !t.fixedId) makeFixed(t); save(); },
+      if (nw) S.tx.push(t); if (parc && !nw) parcelar(t, n); if (fixo && !t.fixedId) makeFixed(t);
+      const key = t.fixedId || t.id;
+      if (pc) { (cfg().pctx ||= {})[key] = r; const f = S.fixed.find(x => x.id === t.fixedId); if (f) f.cents = null; } else if (S.cfg?.pctx) delete S.cfg.pctx[key];
+      save(); },
     nw ? [] : [{ label: 'Excluir', cls: 'del', fn: () => { const i = S.tx.findIndex(x => x.id === t.id), was = !!t.key && (S.exclusions || []).includes(t.key);   // sem confirm(): o celular pode bloquear a janelinha; exclui e deixa Desfazer
       S.tx.splice(i, 1); Inbox.forget(S, t); save(); offerUndo(null, 'Lançamento excluído', 15000);
       undo.fn = () => { S.tx.splice(Math.min(i, S.tx.length), 0, t); if (t.key && !was) S.exclusions = S.exclusions.filter(k => k !== t.key); }; } }]);
@@ -211,7 +224,7 @@ function addAssist(it) {
 async function assistRun(text) {
   text = text.trim(); if (!text || iaBusy) return;
   const ctx = { today, S, cards: cardNames(), cats: catList() }; let itens = [], how = 'simples';
-  if (db && sbc) {
+  if (db && sbc && !SIMPLE) {
     iaBusy = true; iaNote = 'Entendendo…'; render();
     try { const { data, error } = await Promise.race([sbc.functions.invoke('lancar-ia', { body: { texto: text, hoje: today, categorias: catList() } }), new Promise((_, no) => setTimeout(() => no(new Error('demorou')), 8000))]);
       if (error) throw new Error(error.message); itens = Assist.fromAI(data.itens, ctx); if (itens.length) how = 'IA'; } catch { /* sem chave ou fora do ar: cai no modo simples */ }
@@ -319,6 +332,7 @@ function genFixed() {
   alert(n ? `${n} fixo${n === 1 ? '' : 's'} gerado${n === 1 ? '' : 's'} em ${monLabel(mon)}. Toque na linha para ajustar o valor só deste mês.` : 'Todos os fixos já estão neste mês.'); render();
 }
 function fixoForm(t) {                                         // toque num fixo: valor só deste mês (e, se quiser, dos próximos)
+  if (pctOf(t)) return txForm(t);
   const f = S.fixed.find(x => x.id === t.fixedId), padrao = f ? (f.cents ? fmt(f.cents) : 'variável') : '—';
   const apply = v => { const c = v.val.trim() ? parseBRL(v.val) : t.cents; if (isNaN(c) || c < 0) return false; t.cents = c; delete t.got;
     const after = t.date; if (v.due) t.due = v.due;
@@ -335,11 +349,15 @@ function fixoForm(t) {                                         // toque num fixo
 }
 function fixedForm(f) {
   const nw = !f; f = f || { id: uid(), desc: '', cents: null, day: 1, cat: '' };
+  const rule = S.cfg?.pctx?.[f.id], names = incNames(today.slice(0, 7));
   form(nw ? 'Novo gasto fixo' : 'Editar fixo', [
     { k: 'desc', label: 'Descrição', value: f.desc }, { k: 'val', label: 'Valor (R$) — vazio se variável', value: f.cents ? (f.cents / 100).toFixed(2).replace('.', ',') : '', mode: 'decimal' },
+    { k: 'pct', label: 'Ou porcentagem dos ganhos (%)', value: rule ? pctTxt(rule.p) : '', mode: 'decimal', ph: 'vazio = usa o valor em reais' }, ...incFields(names, rule),
     { k: 'day', label: 'Dia do vencimento', type: 'number', value: f.day }, catField(f.cat),
     ...(nw ? [] : [{ k: 'from', label: 'Mudança vale a partir de', options: nextMons().map(m => [m, monLabel(m)]), value: today.slice(0, 7) }])],
-    v => { if (!v.desc.trim()) return false; const c = parseBRL(v.val);
+    v => { if (!v.desc.trim()) return false; const p = v.pct.trim() ? parsePct(v.pct) : 0, c = p ? NaN : parseBRL(v.val);
+      if (Number.isNaN(p)) { alert('Informe uma porcentagem de 0 a 100.'); return false; }
+      if (p) (cfg().pctx ||= {})[f.id] = { p, skip: readSkip(names, v, rule) }; else if (S.cfg?.pctx) delete S.cfg.pctx[f.id];
       const antes = { ...f };
       Object.assign(f, { desc: v.desc.trim(), cents: isNaN(c) ? null : c, day: Math.min(28, Math.max(1, +v.day || 1)), cat: v.cat.trim() });
       if (f.desc !== antes.desc) S.tx.forEach(t => { if (t.fixedId === f.id) t.desc = f.desc; });   // nome novo vale para todos os meses
@@ -449,39 +467,17 @@ function wealthCard() {
     ${l.length ? `<div class="row"><span class="mut">Vale ${fmt(v)} · aplicado ${fmt(c)}</span><span class="${v < c ? 'bad' : 'ok'}">${v < c ? '−' : '+'}${fmt(Math.abs(v - c))}</span></div>` : ''}
     ${ser.length > 1 ? `<div id="iread-evo" class="mut iread"></div>${evoChart(ser, true, 'evo', { label: 'Evolução do patrimônio e do valor aplicado' })}<div class="legend"><span><i class="lg v"></i>Patrimônio</span><span><i class="lg a"></i>Aplicado</span></div>` : `<p class="mut">${l.length ? 'O gráfico aparece a partir de dois dias diferentes.' : 'Lance um investimento para ver a evolução.'}</p>`}</div>`;
 }
-// Porcentagens do mês (imposto, investimento...) sobre os ganhos escolhidos. `skip` = nomes de ganhos que não entram.
-const pctRules = () => S.cfg?.pcts || (S.cfg?.pct ? [{ id: 'p1', name: 'Guardar', p: S.cfg.pct, kind: 'save', skip: [] }] : []);
-const pctKey = d => (d || '').trim().toLowerCase(), pctTxt = n => String(n).replace('.', ',') + '%';
-function pctGoal(r, m) {
-  const t = planMon(m), inc = sum(t, x => x.type === 'in' && !r.skip.includes(pctKey(x.desc))), target = Math.round(inc * r.p / 100);
-  const done = r.kind === 'save' ? Calc.month(t).saveTot : sum(t, x => x.type === 'out' && pctKey(x.desc) === pctKey(r.name));
-  return { inc, target, done, falta: Math.max(0, target - done) };
-}
-function pctCard() {
-  const rows = pctRules().map(r => { const g = pctGoal(r, mon); return `<div class="item" data-act="setpct" data-id="${r.id}"><div class="grow"><div>${esc(r.name)} · ${pctTxt(r.p)}</div><div class="mut">${r.kind === 'save' ? 'investir' : 'gasto'} · de ${fmt(g.inc)}</div></div><div style="text-align:right"><div>${fmt(g.target)}</div>${g.falta ? `<button class="sec" data-act="pctsave" data-id="${r.id}">Lançar ${fmt(g.falta)}</button>` : '<div class="mut">✓ lançado</div>'}</div></div>`; }).join('');
-  return `<div class="card"><div class="row"><b>Porcentagens de ${monLabel(mon).split('/')[0]}</b><button class="sec" data-act="setpct">+ %</button></div>${rows || '<div class="mut">Ex.: 6% de imposto sobre o seu faturamento.</div>'}</div>`;
-}
-function pctForm(id) {
-  const old = pctRules().find(x => x.id === id), r = old || { id: uid(), name: '', p: '', kind: 'out', skip: [] };
-  const incs = [...new Map(planMon(mon).filter(x => x.type === 'in').map(x => [pctKey(x.desc), x.desc])).entries()];
-  const put = list => { cfg().pcts = list; delete S.cfg.pct; save(); };
-  form(old ? 'Porcentagem' : 'Nova porcentagem', [{ k: 'name', label: 'Nome', value: r.name, ph: 'ex.: Imposto' },
-    { k: 'p', label: 'Quantos por cento?', value: String(r.p).replace('.', ','), mode: 'decimal', ph: '6' },
-    { k: 'kind', label: 'É um gasto ou um investimento?', options: [['out', 'Gasto'], ['save', 'Investimento']], value: r.kind },
-    ...incs.map(([k, d], i) => ({ k: 'g' + i, label: 'Conta o ganho "' + esc(d) + '"?', options: [['s', 'Sim'], ['n', 'Não']], value: r.skip.includes(k) ? 'n' : 's' }))],
-    v => { const n = +v.p.replace(',', '.'); if (!v.name.trim() || !(n > 0 && n <= 100)) { alert('Informe o nome e uma porcentagem de 0 a 100.'); return false; }
-      const skip = [...r.skip.filter(k => !incs.some(x => x[0] === k)), ...incs.filter((x, i) => v['g' + i] === 'n').map(x => x[0])];
-      const nw = { id: r.id, name: v.name.trim(), p: n, kind: v.kind, skip };
-      put(old ? pctRules().map(x => (x.id === r.id ? nw : x)) : [...pctRules(), nw]); },
-    old ? [{ label: 'Excluir', cls: 'del', fn: () => put(pctRules().filter(x => x.id !== r.id)) }] : []);
-}
-function pctSave(id) {
-  const r = pctRules().find(x => x.id === id), g = r && pctGoal(r, mon); if (!g?.falta) return;
-  const cat = r.kind === 'save' ? 'Investimento' : 'Impostos', open = planMon(mon).find(x => x.type === 'out' && x.status === 'aberto' && !x.got && pctKey(x.desc) === pctKey(r.name));
-  if (open) open.cents += g.falta;
-  else S.tx.push({ id: uid(), date: mon === today.slice(0, 7) ? today : mon + '-01', type: 'out', desc: r.name, cents: g.falta, status: 'aberto', cat, src: 'manual' });
-  save(); render();
-}
+// Lançamento por porcentagem dos ganhos (imposto, investimento...). Regra em S.cfg.pctx, pela chave do fixo ou do lançamento;
+// `skip` = nomes de ganhos que não entram. Linha em aberto acompanha os ganhos do mês dela; paga não muda.
+const pctKey = d => (d || '').trim().toLowerCase(), pctTxt = n => String(n).replace('.', ',');
+const pctOf = t => (t.type === 'out' ? S.cfg?.pctx?.[t.fixedId || t.id] : undefined);
+const incomes = () => S.tx.filter(x => x.type === 'in' && x.src !== 'openfinance');
+const pctValue = (r, m) => Math.round(incomes().reduce((a, x) => a + (x.date.startsWith(m) && !r.skip.includes(pctKey(x.desc)) ? x.cents : 0), 0) * r.p / 100);
+function applyPct() { if (!S.cfg?.pctx) return; for (const t of S.tx) { const r = t.status === 'aberto' && !t.got && pctOf(t); if (r) t.cents = pctValue(r, t.date.slice(0, 7)); } }
+const incNames = m => { const all = incomes(), l = all.filter(x => x.date.startsWith(m)); return [...new Map((l.length ? l : all).map(x => [pctKey(x.desc), x.desc])).entries()]; };
+const incFields = (names, r) => names.map(([k, d], i) => ({ k: 'g' + i, label: 'Conta o ganho "' + esc(d) + '"?', options: [['s', 'Sim'], ['n', 'Não']], value: r?.skip.includes(k) ? 'n' : 's' }));
+const readSkip = (names, v, r) => [...(r?.skip || []).filter(k => !names.some(x => x[0] === k)), ...names.filter((x, i) => v['g' + i] === 'n').map(x => x[0])];
+const parsePct = v => { const n = +String(v || '').replace('%', '').replace(',', '.').trim(); return n > 0 && n <= 100 ? n : NaN; };
 function cardForm(c) {
   const nw = !c; c = c || { id: uid(), name: '', best: 1, due: 10 };
   form(nw ? 'Novo cartão' : 'Editar cartão', [{ k: 'name', label: 'Nome', value: c.name, chips: nw ? ['Santander', 'Nubank', 'C6 Bank', 'Itaú', 'Inter'] : undefined, ph: 'ex.: Nubank', max: 30 },
@@ -536,7 +532,7 @@ async function importCsv(file) {
 // ---------- telas ----------
 let hp = 'resumo', catOpen = null;
 const planMon = m => inMon(m).filter(x => x.src !== 'openfinance');   // v1: o banco fica de fora dos totais (só consulta)
-const sheetRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="grow"><div>${esc(t.desc)}${t.fixedId && !t.cents ? ' <span class="warn">· informe o valor</span>' : ''}</div><div class="mut">${t.due ? `<span class="${atraso(t) ? 'bad' : ''}">${atraso(t) ? 'venceu' : 'vence'} ${t.due.slice(8)}/${t.due.slice(5, 7)}</span>` : t.date.slice(8) + '/' + t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}${payTxt(t) ? ' · ' + payTxt(t) : ''}</div></div>
+const sheetRow = t => `<div class="item" data-act="tx" data-id="${t.id}"><div class="grow"><div>${esc(t.desc)}${t.fixedId && !t.cents && !pctOf(t) ? ' <span class="warn">· informe o valor</span>' : ''}</div><div class="mut">${t.due ? `<span class="${atraso(t) ? 'bad' : ''}">${atraso(t) ? 'venceu' : 'vence'} ${t.due.slice(8)}/${t.due.slice(5, 7)}</span>` : t.date.slice(8) + '/' + t.date.slice(5, 7)}${t.cat ? ' · ' + esc(t.cat) : ''}${pctOf(t) ? ` · ${pctTxt(pctOf(t).p)}% dos ganhos` : ''}${payTxt(t) ? ' · ' + payTxt(t) : ''}</div></div>
   <div style="text-align:right"><div>${fmt(t.cents)}</div>${t.status === 'aberto' && t.got ? `<div class="mut">${t.type === 'in' ? 'recebido' : Calc.isSave(t) ? 'guardado' : 'pago'} ${fmt(t.got)}</div>` : ''}${t.status === 'aberto' && t.got ? `<div class="warn">falta ${fmt(t.cents - t.got)}</div>` : ''}${t.status === 'aberto' && t.type === 'out' && Calc.isSave(t) ? `<button type="button" class="pg" data-act="part" data-id="${t.id}" aria-label="Guardar uma parte: ${esc(t.desc)}">Guardar parte</button> ` : ''}${payBtn(t)}</div></div>`;
 function gotForm(t) {                                         // toque numa linha em aberto: quanto já entrou/saiu (total até agora)
   const inn = t.type === 'in', sv = !inn && Calc.isSave(t), got = t.got || 0;
@@ -578,7 +574,7 @@ function resumoPane() {
     ${bloco('out', 'Outros gastos', outros, true)}
     <div class="row" style="margin-top:16px"><h2 style="margin:0">Guardar</h2><button class="sec" data-act="newsave">+ Guardar</button></div><div class="card">${list(sv, 'Nada para guardar neste mês.')}${sv.length ? `<div class="row" style="padding-top:12px"><span class="mut">Total</span><b>${fmt(m.saveTot)}</b></div><div class="row"><span class="mut">Já guardado</span><span>${fmt(m.savePaid)}</span></div>${m.saveOpen ? `<div class="row"><span class="mut">Falta</span><span class="warn">${fmt(m.saveOpen)}</span></div>` : ''}<p class="mut">O total já sai da sobra prevista.</p>` : ''}</div>
     ${bank.length ? `<div class="card"><div class="mut">No banco neste mês (só consulta)</div><div class="big">${fmt(sum(bank, () => true))}</div><div class="mut">${bank.length} saídas · não entram nos totais acima</div></div>` : ''}
-    ${pctCard()}${weekCard()}${avisosCard()}`;
+    ${weekCard()}${avisosCard()}`;
 }
 function gastosPane() {
   const t = planMon(mon).filter(x => x.type === 'out' && !Calc.isSave(x)), tot = sum(t, () => true), by = {};
@@ -727,11 +723,18 @@ function setTema(t) { document.documentElement.dataset.tema = t; localStorage.se
 const temaBtn = () => `<button type="button" class="temab" data-act="tema" aria-label="${escuro() ? 'Deixar claro' : 'Deixar escuro'}"><svg viewBox="0 0 24 24" aria-hidden="true">${escuro() ? '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.5 1.5M16.9 16.9l1.5 1.5M5.6 18.4l1.5-1.5M16.9 7.1l1.5-1.5"/>' : '<path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/>'}</svg></button>`;
 const bankBtn = () => (db && !SIMPLE ? `<div class="row"><span class="mut">${obMsg ? esc(obMsg) : S.bankAt ? 'Bancos consultados ' + hhmm(S.bankAt) : ''}</span><button class="sec" data-act="obsync">Atualizar bancos</button></div>` : '');
 const V = {
-  login() { return `<h1>Entrar</h1><div class="card"><p class="mut">Seus dados ficam na sua conta. Na primeira vez, toque em Criar conta (senha com 10 ou mais caracteres).</p>
-    <label for="lemail">E-mail</label><input id="lemail" type="email" autocomplete="email" value="${esc(login.email)}">
-    <label for="lpw">Senha</label><input id="lpw" type="password" autocomplete="current-password">
-    <div class="btns"><button data-act="signin">Entrar</button><button class="sec" data-act="signup">Criar conta</button></div>
-    ${login.msg ? `<p class="mut" role="status" style="margin-top:12px">${esc(login.msg)}</p>` : ''}</div>`; },
+  login() { const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`, cad = ico('<rect x="5" y="10" width="14" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>');
+    return `<div class="login">${temaBtn()}<div class="anel"><img src="icon-192.png" alt=""></div>
+    <h1>Bem-vindo de volta</h1><p class="sub">Entre para ver as suas finanças</p>
+    <form onsubmit="event.preventDefault()">
+      <label class="campo"><span>E-mail</span>${ico('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/>')}<input id="lemail" type="email" autocomplete="username" value="${esc(login.email)}"></label>
+      <label class="campo"><span>Senha</span>${cad}<input id="lpw" type="password" autocomplete="current-password"></label>
+      <label class="mostrar"><input type="checkbox" onchange="lpw.type=this.checked?'text':'password'"> Mostrar a senha</label>
+      <div class="msg" role="status">${esc(login.msg)}</div>
+      <button class="ir" data-act="signin" aria-label="Entrar" title="Entrar">${ico('<path d="M5 12h14M13 6l6 6-6 6"/>')}</button>
+    </form>
+    <button type="button" class="link" data-act="signup">Criar conta</button>
+    <p class="sub">Primeira vez? Preencha e-mail e uma senha com 10 ou mais caracteres e toque em Criar conta.</p></div>`; },
   inbox() { const p = Inbox.pending(S);
     return `<div class="row"><button class="sec" data-act="goto" data-id="more" aria-label="Voltar">‹ Mais</button></div><div class="row"><h1>Caixa de entrada</h1><div class="btns" style="margin:0">${p.length ? '<button data-act="organize">Organizar sozinho</button>' : ''}<button class="sec" data-act="csv">Importar CSV</button></div></div>${obMsg ? `<p class="mut" role="status">${esc(obMsg)}</p>` : ''}<input type="file" id="csv" accept=".csv,text/csv,.txt" hidden>
       ${p.map(inboxCard).join('') || '<div class="card empty">Nada para revisar.<div><button class="sec" data-act="csv">Importar extrato (CSV)</button></div></div>'}
@@ -747,7 +750,7 @@ const V = {
   plan() {
     const gs = S.installments.map(g => { const p = S.tx.filter(x => x.group === g.id), rest = sum(p, x => x.status === 'aberto'); return `<div class="item row" data-act="inst" data-id="${g.id}"><div>${esc(g.desc)}<div class="mut">${g.n}x de ${fmt(Math.round(g.total / g.n))} · total ${fmt(g.total)}</div></div><div class="warn">${fmt(rest)} a pagar</div></div>`; }).join('');
     return `<div class="row"><button class="sec" data-act="goto" data-id="more">‹ Mais</button></div><h1>Fixos e parcelados</h1><div class="row"><h2>Gastos fixos (${S.fixed.length})</h2><button class="sec" data-act="genfixed">Gerar ${monLabel(mon)}</button></div>
-      <div class="card"><p class="mut">Segure ≡ e arraste para pôr na ordem que quiser. Toque no nome para editar.</p>${fixSorted().map(f => `<div class="item" data-act="fixed" data-id="${f.id}"><div class="grow"><div>${esc(f.desc)}</div><div class="mut">dia ${f.day} · ${f.cents ? fmt(f.cents) : 'variável'}</div></div><button type="button" class="sec grip" data-act="grip" data-id="${f.id}" aria-label="Arrastar ${esc(f.desc)} (ou use as setas do teclado)">≡</button></div>`).join('') || '<span class="mut">Nenhum fixo.</span>'}
+      <div class="card"><p class="mut">Segure ≡ e arraste para pôr na ordem que quiser. Toque no nome para editar.</p>${fixSorted().map(f => `<div class="item" data-act="fixed" data-id="${f.id}"><div class="grow"><div>${esc(f.desc)}</div><div class="mut">dia ${f.day} · ${S.cfg?.pctx?.[f.id] ? pctTxt(S.cfg.pctx[f.id].p) + '% dos ganhos' : f.cents ? fmt(f.cents) : 'variável'}</div></div><button type="button" class="sec grip" data-act="grip" data-id="${f.id}" aria-label="Arrastar ${esc(f.desc)} (ou use as setas do teclado)">≡</button></div>`).join('') || '<span class="mut">Nenhum fixo.</span>'}
       <div class="btns"><button data-act="addfixed">+ Fixo</button></div></div>
       <h2>Compras parceladas</h2><div class="card">${gs || '<span class="mut">Nenhuma.</span>'}<div class="btns"><button data-act="addinst">+ Parcelada</button></div></div>`;
   },
@@ -808,7 +811,7 @@ document.addEventListener('click', async e => {
     part: () => gotForm(S.tx.find(x => x.id === d.id)), newsave: () => saveForm(), inst: () => instEdit(S.installments.find(x => x.id === d.id)), editport: () => editPort(S.portfolios.find(x => x.id === d.id)), addcard: () => cardForm(), card: () => cardForm(S.cards.find(x => x.id === d.id)),
     invest: () => { if (!S.portfolios.length) return otherForm();
       form('Investir onde?', [{ k: 'p', label: 'Carteira', options: [...S.portfolios.map(p => [p.id, esc(p.name)]), ['', 'Outro (CDB, ações…)']], value: S.portfolios[0].id }], v => { const p = S.portfolios.find(x => x.id === v.p); setTimeout(() => (p ? opForm(p) : otherForm()), 0); }); },
-    addother: () => otherForm(), other: () => otherForm(others().find(x => x.id === d.id)), setpct: () => pctForm(d.id), pctsave: () => pctSave(d.id),
+    addother: () => otherForm(), other: () => otherForm(others().find(x => x.id === d.id)),
     kind: () => { kindSel = d.id; render(); }, addlimit: () => limitForm(), limit: () => limitForm(d.id),
     addinst: instForm, price: () => refreshPrice(), port: () => { openP = openP === d.id ? null : d.id; render(); }, addop: () => opForm(S.portfolios.find(x => x.id === d.id)),
     op: () => { const p = S.portfolios.find(x => x.id === d.p); opForm(p, p.ops.find(x => x.id === d.id)); },
