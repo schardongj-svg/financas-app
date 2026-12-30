@@ -50,6 +50,31 @@ const Calc = {
     }
     return out;
   },
+  // Saldo dos investimentos por banco em um dia (a última busca do dia vale). Banco que falhou numa busca não entra e mantém o valor anterior.
+  bankSnap(hist, inv, date) {
+    const b = {}; for (const x of inv || []) b[x.banco || 'Banco'] = (b[x.banco || 'Banco'] || 0) + x.saldoCents;
+    if (!Object.keys(b).length) return hist || [];
+    const old = (hist || []).find(h => h.date === date);
+    return [...(hist || []).filter(h => h.date !== date), { date, b: { ...old?.b, ...b } }].sort((a, z) => a.date.localeCompare(z.date));
+  },
+  // Patrimônio total dia a dia: BTC (série diária) + lançados à mão + bancos (só a partir da primeira busca guardada).
+  // `min` corta o começo quando o histórico de preço é mais curto que as compras; o último ponto é o total da tela.
+  patrimony({ btc = [], items = [], banks = [], today, from, min, total }) {
+    let d = [btc[0]?.date, ...items.map(x => x.date), banks[0]?.date].filter(x => x && x <= today).sort()[0];
+    if (!d) return [];
+    if (min && d < min) d = min;
+    const pts = items.map(x => ({ date: x.date, p: [{ date: x.date, value: x.cents }, ...(x.hist || []).filter(h => h.date >= x.date)].sort((a, b) => a.date.localeCompare(b.date)) }));
+    const out = [], bank = {}; let i = 0, j = 0, b = 0;
+    for (; d <= today; d = new Date(Date.parse(d) + 864e5).toISOString().slice(0, 10)) {
+      while (i < btc.length && btc[i].date <= d) b = btc[i++].value;
+      while (j < banks.length && banks[j].date <= d) Object.assign(bank, banks[j++].b);
+      let v = b + Object.values(bank).reduce((s, x) => s + x, 0);
+      for (const x of pts) if (x.date <= d) v += x.p.filter(p => p.date <= d).pop().value;
+      if (!from || d >= from) out.push({ date: d, value: v });
+    }
+    if (out.length && total !== undefined) out[out.length - 1].value = total;
+    return out;
+  },
   // Patrimônio dos investimentos lançados à mão: em cada data, o último valor informado de cada um e o total aplicado.
   wealth(items, today) {
     const points = x => [{ date: x.date, value: x.cents }, ...(x.hist || []).filter(h => h.date >= x.date)];
