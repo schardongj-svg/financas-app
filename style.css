@@ -196,11 +196,10 @@ nav#tabs:empty{display:none}
 /* botões da linha um embaixo do outro: lado a lado espremiam o nome no celular */
 .item .pg{display:flex;width:fit-content;margin-left:auto}
 
-/* gráficos neon: os cartões de gráfico são escuros nos dois temas (o brilho só aparece no escuro) */
-.card:has(.ichart),.card.comp,.card:has(>.pills){--c-bg:#141a2e;--c-surface-2:#141a2e;--c-text:#eef2ff;--c-text-muted:#9aa6c8;--c-border:#26304f;--c-traco:#22d3ee;--c-accent:#22d3ee;--c-cat1:#0e9fbf;--c-cat2:#d946ef;--c-cat3:#c98a00;--c-cat4:#6d6ff2;--c-cat5:#0f9f6e;--c-success:#34d399;--c-danger:#fb7185;--c-warning:#fbbf24;--s-small:0 0 0 1px #2b365c;--s-in:inset 0 0 0 1px #22d3ee,0 0 10px rgba(34,211,238,.45);
-  background:radial-gradient(120% 90% at 0% 0%,#17224a 0%,#0b1020 62%);color:var(--c-text);border:1px solid #2b365c;box-shadow:0 0 0 1px rgba(34,211,238,.08),0 10px 28px rgba(11,16,32,.35),0 0 24px rgba(99,102,241,.18)}
-.card .ichart{color:#22d3ee;filter:drop-shadow(0 0 3px #22d3ee) drop-shadow(0 0 9px rgba(34,211,238,.55))}
-.card .ichart .li{color:#e879f9}.card .ichart .lv{stroke-width:2.8}
-.card .lg{border-color:#22d3ee;box-shadow:0 0 8px #22d3ee}.card .lg.a{border-top-color:#e879f9;box-shadow:none}
+/* gráficos neon: só as linhas e a pizza brilham; o cartão segue o tema do app */
+.card:has(.ichart),.card.comp{--c-cat1:#0891b2;--c-cat2:#d946ef;--c-cat3:#e08a00;--c-cat4:#6366f1;--c-cat5:#0fae76}
+.card .ichart{color:#0ea5c9;filter:drop-shadow(0 0 3px rgba(34,211,238,.9)) drop-shadow(0 0 8px rgba(34,211,238,.6))}
+.card .ichart .li{color:#d946ef}.card .ichart .lv{stroke-width:2.8}
+.card .lg{border-color:#0ea5c9;box-shadow:0 0 8px #22d3ee}.card .lg.a{border-top-color:#d946ef;box-shadow:none}
 .comp .donut circle{filter:drop-shadow(0 0 3px currentColor)}
 .comp .dot{box-shadow:0 0 8px currentColor}
