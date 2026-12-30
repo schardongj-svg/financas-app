@@ -665,13 +665,22 @@ function invPane() {
     ${bankInvCard()}`;
 }
 function bankGroups() {
-  const g = {}; (S.bankInv || []).filter(x => x.saldoCents > 0).forEach(x => { const k = x.nome.replace(/^(CDB|LCI|LCA|LC)\s*-\s*/i, '').replace(/\(BRASIL\)/i, '').replace(/\s+S\.A\..*$/i, '').replace(/^BANCO\s+/i, '').trim().toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()); (g[k] ||= { nome: k, tipo: x.tipo, saldo: 0, n: 0, venc: x.vencimento }).saldo += x.saldoCents; g[k].n++; if (x.vencimento < g[k].venc) g[k].venc = x.vencimento; });
+  const g = {}; (S.bankInv || []).filter(x => x.saldoCents > 0).forEach(x => { const k = x.nome.replace(/^(CDB|LCI|LCA|LC)\s*-\s*/i, '').replace(/\(BRASIL\)/i, '').replace(/\s+S\.A\..*$/i, '').replace(/^BANCO\s+/i, '').trim().toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()); (g[k] ||= { nome: k, tipo: x.tipo, saldo: 0, n: 0, venc: x.vencimento }).saldo += x.saldoCents; g[k].n++; g[k].orig = g[k].n > 1 && g[k].orig === null ? null : x.aplicadoCents > 0 ? (g[k].orig || 0) + x.aplicadoCents : null; if (x.vencimento < g[k].venc) g[k].venc = x.vencimento; });
   return Object.values(g).sort((a, b) => b.saldo - a.saldo);
 }
 function bankInvCard() {
   if (!(S.bankInv || []).length) return db && !SIMPLE ? '<p class="mut">Investimentos dos bancos: toque em “Atualizar bancos” (acima).</p>' : '';
-  const rows = bankGroups(), tot = rows.reduce((s, x) => s + x.saldo, 0);
-  return `<h2>Nos bancos (só leitura)</h2><div class="card"><div class="row"><div class="mut">Total aplicado</div><div class="big">${fmt(tot)}</div></div>${rows.map(x => `<div class="item"><div class="ico c3" aria-hidden="true">${esc(x.nome.charAt(0))}</div><div class="grow"><div>${esc(x.nome)}</div><div class="mut">${esc(x.tipo)} · ${x.n} aplicaç${x.n === 1 ? 'ão' : 'ões'}</div></div><div>${fmt(x.saldo)}</div></div>`).join('') || '<span class="mut">Nenhum saldo aplicado.</span>'}</div>`;
+  const rows = bankGroups(), tot = rows.reduce((s, x) => s + x.saldo, 0), com = rows.filter(x => aplicado(x));
+  const lucro = (v, a) => `<div class="${v < a ? 'bad' : 'ok'}">${v < a ? 'perda −' : 'lucro +'}${fmt(Math.abs(v - a))} (${pct1((v - a) / a)})</div>`;
+  return `<h2>Nos bancos</h2><div class="card"><div class="row"><div class="mut">Total aplicado</div><div style="text-align:right"><div class="big">${fmt(tot)}</div>${com.length ? lucro(com.reduce((s, x) => s + x.saldo, 0), com.reduce((s, x) => s + aplicado(x), 0)) : ''}</div></div>${rows.map(x => `<div class="item" data-act="bankapl" data-id="${esc(x.nome)}" role="button" tabindex="0" onkeydown="if(event.key==='Enter')this.click()"><div class="ico c3" aria-hidden="true">${esc(x.nome.charAt(0))}</div><div class="grow"><div>${esc(x.nome)}</div><div class="mut">${esc(x.tipo)} · ${x.n} aplicaç${x.n === 1 ? 'ão' : 'ões'}</div></div><div style="text-align:right"><div>${fmt(x.saldo)}</div>${aplicado(x) ? lucro(x.saldo, aplicado(x)) : '<div class="mut">ver lucro ›</div>'}</div></div>`).join('') || '<span class="mut">Nenhum saldo aplicado.</span>'}</div>`;
+}
+const aplicado = x => S.cfg?.apl?.[x.nome] || x.orig || 0;
+function aplForm(nome) {
+  const x = bankGroups().find(g => g.nome === nome); if (!x) return;
+  form('Lucro: ' + esc(nome), [{ k: 'val', label: 'Quanto apliquei no total (R$)', value: moneyVal(aplicado(x)), mode: 'decimal', ph: '0,00', big: true },
+    { p: `Vale hoje ${fmt(x.saldo)}. O lucro é a diferença. Se aplicar mais ou resgatar, atualize este valor. Vazio = apagar.` }],
+    v => { const c = v.val.trim() ? parseBRL(v.val) : 0; if (!(c >= 0)) { alert('Informe um valor válido.'); return false; }
+      if (c) (cfg().apl ||= {})[nome] = c; else delete cfg().apl?.[nome]; save(); });
 }
 
 // ---------- bloqueio por digital ----------
@@ -824,7 +833,7 @@ document.addEventListener('click', async e => {
     part: () => gotForm(S.tx.find(x => x.id === d.id)), newsave: () => saveForm(), inst: () => instEdit(S.installments.find(x => x.id === d.id)), editport: () => editPort(S.portfolios.find(x => x.id === d.id)), addcard: () => cardForm(), card: () => cardForm(S.cards.find(x => x.id === d.id)),
     invest: () => { if (!S.portfolios.length) return otherForm();
       form('Investir onde?', [{ k: 'p', label: 'Carteira', options: [...S.portfolios.map(p => [p.id, esc(p.name)]), ['', 'Outro (CDB, ações…)']], value: S.portfolios[0].id }], v => { const p = S.portfolios.find(x => x.id === v.p); setTimeout(() => (p ? opForm(p) : otherForm()), 0); }); },
-    addother: () => otherForm(), other: () => otherForm(others().find(x => x.id === d.id)),
+    bankapl: () => aplForm(d.id), addother: () => otherForm(), other: () => otherForm(others().find(x => x.id === d.id)),
     kind: () => { kindSel = d.id; render(); }, addlimit: () => limitForm(), limit: () => limitForm(d.id),
     addinst: instForm, price: () => refreshPrice(), port: () => { openP = openP === d.id ? null : d.id; render(); }, addop: () => opForm(S.portfolios.find(x => x.id === d.id)),
     op: () => { const p = S.portfolios.find(x => x.id === d.p); opForm(p, p.ops.find(x => x.id === d.id)); },
